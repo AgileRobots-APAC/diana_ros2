@@ -23,11 +23,11 @@ from diana_bringup import launch_utils
 from launch import (
     actions,
     event_handlers,
-    launch_description_sources,
     LaunchDescription,
     substitutions,
 )
-import launch_ros.substitutions
+from launch.launch_description_sources import python_launch_file_utilities
+import launch_ros.actions
 import launch_testing
 import launch_testing.actions
 import rclpy
@@ -147,22 +147,46 @@ def include_example_launch(context, controller_name, config_file_name):
     ) as config_file:
         yaml.safe_dump(configs, config_file)
 
+    example_launch = python_launch_file_utilities.load_python_launch_file_as_module(
+        os.path.join(get_package_share_directory('diana_bringup'), 'launch', 'example.launch.py')
+    )
+    context.launch_configurations['robot_config_file'] = config_file.name
+    context.launch_configurations['controller_names'] = controller_name
+    context.launch_configurations['robot_ips'] = substitutions.LaunchConfiguration(
+        'robot_ip'
+    ).perform(context)
+    example_nodes = example_launch.generate_robot_nodes(context)
+    controller_spawners = [
+        node
+        for node in example_nodes
+        if isinstance(node, launch_ros.actions.Node) and node.node_executable == 'spawner'
+    ]
+    assert len(controller_spawners) == len(configs), (
+        f'Expected one example controller spawner per robot in example.launch.py, '
+        f'found {len(controller_spawners)}'
+    )
+
+    pending_broadcaster_spawners = []
+    for config in configs.values():
+        pending_broadcaster_spawners.append('joint_state_broadcaster')
+        if str(config['use_fake_hardware']).lower() != 'true':
+            pending_broadcaster_spawners.append('diana_robot_state_broadcaster')
+
+    def spawn_controllers_after_broadcasters(event, _context):
+        if event.returncode != 0:
+            return None
+        for broadcaster in pending_broadcaster_spawners:
+            if broadcaster in event.cmd:
+                pending_broadcaster_spawners.remove(broadcaster)
+                if not pending_broadcaster_spawners:
+                    return controller_spawners
+                break
+        return None
+
     return [
-        actions.IncludeLaunchDescription(
-            launch_description_sources.PythonLaunchDescriptionSource(
-                substitutions.PathJoinSubstitution(
-                    [
-                        launch_ros.substitutions.FindPackageShare('diana_bringup'),
-                        'launch',
-                        'example.launch.py',
-                    ]
-                )
-            ),
-            launch_arguments={
-                'robot_config_file': config_file.name,
-                'controller_names': controller_name,
-                'robot_ips': substitutions.LaunchConfiguration('robot_ip'),
-            }.items(),
+        *(node for node in example_nodes if node not in controller_spawners),
+        actions.RegisterEventHandler(
+            event_handlers.OnProcessExit(on_exit=spawn_controllers_after_broadcasters)
         ),
         actions.RegisterEventHandler(
             event_handlers.OnShutdown(

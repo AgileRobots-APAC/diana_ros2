@@ -211,7 +211,7 @@ the setup guide from
 
 1. **Clone the Repository:**
    ```bash
-   git clone http://10.11.0.11/agileapac/dianaros2/diana_ros2.git
+   git clone https://github.com/AgileRobots-APAC/diana_ros2.git
    cd diana_ros2
    ```
 
