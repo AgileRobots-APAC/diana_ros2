@@ -164,14 +164,15 @@ TEST_F(
   std::array<double, 2> default_zero_elbow_command{0.0, 0.0};
 
   auto success = diana_cartesian_command_friend->setCommand(new_hw_cartesian_pose_command,
-                                                            default_zero_elbow_command);
+                                                             default_zero_elbow_command);
 
   ASSERT_FALSE(success);
 
   diana_cartesian_command_friend->release_interfaces();
 }
 
-TEST_F(DianaCartesianPoseTest, given_incorrect_command_interfaces_set_velocity_expect_unsuccesful) {
+TEST_F(DianaCartesianPoseTest,
+       given_incorrect_command_interfaces_set_velocity_expect_unsuccesful) {
   diana_cartesian_command_friend = std::make_unique<DianaCartesianPoseTestFriend>(true);
   hardware_interface::CommandInterface dummy_command_interface{"dummy", "dummy_cartesian_pose",
                                                                &hw_elbow_command_.at(0)};
@@ -182,10 +183,10 @@ TEST_F(DianaCartesianPoseTest, given_incorrect_command_interfaces_set_velocity_e
   diana_cartesian_command_friend->assign_loaned_command_interfaces(temp_command_interfaces);
 
   auto success = diana_cartesian_command_friend->setCommand(new_hw_cartesian_pose_command);
-
   ASSERT_FALSE(success);
-
+  
   diana_cartesian_command_friend->release_interfaces();
+  temp_command_interfaces.clear();
 }
 
 TEST_F(

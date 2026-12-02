@@ -32,9 +32,11 @@ class TestLoadControllers : public ::testing::Test {
   void expectControllerLoads(const std::string& controller_name, const std::string& plugin_name) {
     std::shared_ptr<rclcpp::Executor> executor =
         std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+    rclcpp::Logger logger = rclcpp::get_logger("load_controller");
 
     controller_manager::ControllerManager cm(std::make_unique<hardware_interface::ResourceManager>(
-                                                 ros2_control_test_assets::minimal_robot_urdf),
+                                                 ros2_control_test_assets::minimal_robot_urdf,
+                                                 std::make_shared<rclcpp::Clock>(), logger),
                                              executor, "test_cm_" + controller_name);
 
     auto response = cm.load_controller(controller_name, plugin_name);
@@ -53,6 +55,11 @@ TEST_F(TestLoadControllers, LoadsJointImpedanceExampleController) {
   expectControllerLoads("test_joint_impedance_example_controller",
                         "diana_example_controllers/"
                         "JointImpedanceExampleController");
+}
+
+TEST_F(TestLoadControllers, LoadsDianaDuoJointImpedanceExampleController) {
+  expectControllerLoads("test_diana_duo_joint_impedance_example_controller",
+                        "diana_example_controllers/DianaDuoJointImpedanceExampleController");
 }
 
 TEST_F(TestLoadControllers, LoadsJointVelocityExampleController) {
@@ -82,7 +89,7 @@ TEST_F(TestLoadControllers, LoadsJointImpedanceWithIkExampleController) {
 }
 
 TEST_F(TestLoadControllers, LoadsCartesianElbowExampleController) {
-  expectControllerLoads("test_cartesian_elbow_example_controller",
+  expectControllerLoads("test_cartesian_pose_elbow_example_controller",
                         "diana_example_controllers/CartesianElbowExampleController");
 }
 
@@ -107,7 +114,8 @@ TEST_F(TestLoadControllers, LoadsModelExampleController) {
                         "diana_example_controllers/ModelExampleController");
 }
 
-// TEST_F(TestLoadControllers, LoadsGripperExampleController) {
-//   expectControllerLoads("test_gripper_example_controller",
-//                         "diana_example_controllers/GripperExampleController");
-// }
+TEST_F(TestLoadControllers, LoadsCartesianImpedanceExampleController) {
+  expectControllerLoads("test_cartesian_impedance_example_controller",
+                        "diana_example_controllers/"
+                        "CartesianImpedanceExampleController");
+}

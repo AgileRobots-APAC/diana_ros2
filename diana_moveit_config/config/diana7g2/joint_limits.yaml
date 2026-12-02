@@ -1,0 +1,36 @@
+# Position and velocity limits are inherited from diana_description tag 0.1.0.
+# Acceleration source: AgileRobots-APAC/diana_libfranka_overlay
+# tag: v1.0.0-libfranka0.18.2-diana7g2
+# file: patches/diana7g2.patch, kMaxJointAcceleration.
+# SDK acceleration limits include subtraction of kLimitEps = 0.001.
+# Planning acceleration limits = SDK acceleration limits * 0.5,
+# rounded to two decimal places using ROUND_HALF_UP. Units: rad/s^2.
+# This fixed 50% reduction is separate from per-request scaling.
+# Existing default request scaling factors are preserved unchanged.
+# Values are regenerated from the SDK source constants on every run;
+# rerunning this script does not halve the limits again.
+default_velocity_scaling_factor: 0.1
+default_acceleration_scaling_factor: 0.1
+
+joint_limits:
+  diana7g2_joint1:
+    has_acceleration_limits: true
+    max_acceleration: 4.71
+  diana7g2_joint2:
+    has_acceleration_limits: true
+    max_acceleration: 4.71
+  diana7g2_joint3:
+    has_acceleration_limits: true
+    max_acceleration: 5.50
+  diana7g2_joint4:
+    has_acceleration_limits: true
+    max_acceleration: 5.50
+  diana7g2_joint5:
+    has_acceleration_limits: true
+    max_acceleration: 6.28
+  diana7g2_joint6:
+    has_acceleration_limits: true
+    max_acceleration: 7.07
+  diana7g2_joint7:
+    has_acceleration_limits: true
+    max_acceleration: 7.07

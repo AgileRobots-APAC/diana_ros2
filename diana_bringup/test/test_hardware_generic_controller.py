@@ -65,10 +65,8 @@ def generate_test_description(test_parameter):
 
     robot_ip_parameter_name = 'robot_ip'
     robot_ip = LaunchConfiguration(robot_ip_parameter_name)
-    robot_type_parameter_name = 'robot_type'
-    robot_type = LaunchConfiguration(robot_type_parameter_name)
 
-    # Launch the diana robot with real hardware
+    # Launch the Diana robot with real hardware
     diana_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             [
@@ -82,7 +80,8 @@ def generate_test_description(test_parameter):
             ]
         ),
         launch_arguments={
-            robot_type_parameter_name: robot_type,
+            'robot_type': LaunchConfiguration('robot_type'),
+            'use_fake_hardware': 'false',
             robot_ip_parameter_name: robot_ip,
             'load_gripper': 'false',
         }.items(),
@@ -95,19 +94,14 @@ def generate_test_description(test_parameter):
     if needs_move_to_start and controller_name != 'move_to_start_example_controller':
         spawner_args.append('--inactive')
 
+    spawner_args.extend([
+        '--param-file',
+        PathJoinSubstitution([FindPackageShare('diana_bringup'), 'config', 'controllers.yaml']),
+    ])
     controller_spawner = Node(
         package='controller_manager',
         executable='spawner',
         arguments=spawner_args,
-        parameters=[
-            PathJoinSubstitution(
-                [
-                    FindPackageShare('diana_bringup'),
-                    'config',
-                    'controllers.yaml',
-                ]
-            )
-        ],
         output='screen',
     )
 
@@ -119,8 +113,8 @@ def generate_test_description(test_parameter):
                     description='Hostname or IP address of the robot (required).',
                 ),
                 DeclareLaunchArgument(
-                    robot_type_parameter_name,
-                    description='Type of the Diana robot: diana3, diana7 or diana7g2 (required).',
+                    'robot_type', choices=['diana3', 'diana7', 'diana7g2'],
+                    description='Diana model for the real hardware test.',
                 ),
                 diana_launch,
                 controller_spawner,
@@ -140,7 +134,7 @@ class TestGenericController(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Initialize the ROS context for the test node."""
-        rclpy.init()
+        rclpy.init(args=[])
 
     @classmethod
     def tearDownClass(cls):

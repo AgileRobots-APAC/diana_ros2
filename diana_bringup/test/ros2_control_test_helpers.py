@@ -1,5 +1,4 @@
-# Copyright (c) 2025 Franka Robotics GmbH
-# Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+#  Copyright (c) 2026 Agile Robots SE
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -48,8 +47,8 @@ class JointInfo:
     """A joint registered by a hardware component, with its interfaces."""
 
     name: str
-    command_interfaces: list = field(default_factory=list)
-    state_interfaces: list = field(default_factory=list)
+    command_interfaces: list[InterfaceInfo] = field(default_factory=list)
+    state_interfaces: list[InterfaceInfo] = field(default_factory=list)
 
 
 @dataclass
@@ -58,8 +57,8 @@ class GpioInfo:
 
     name: str
     index: int
-    command_interfaces: list = field(default_factory=list)
-    state_interfaces: list = field(default_factory=list)
+    command_interfaces: list[InterfaceInfo] = field(default_factory=list)
+    state_interfaces: list[InterfaceInfo] = field(default_factory=list)
 
 
 @dataclass
@@ -68,9 +67,9 @@ class HardwareComponentInfo:
 
     name: str
     plugin: str
-    params: dict = field(default_factory=dict)
-    joints: list = field(default_factory=list)
-    gpios: list = field(default_factory=list)
+    params: dict[str, str] = field(default_factory=dict)
+    joints: list[JointInfo] = field(default_factory=list)
+    gpios: list[GpioInfo] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +105,7 @@ def get_gazebo_bringup_wrapper(name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def parse_hardware_components(urdf_string: str) -> list:
+def parse_hardware_components(urdf_string: str) -> list[HardwareComponentInfo]:
     """
     Parse <ros2_control> blocks from a URDF string into HardwareComponentInfo structs.
 
@@ -187,20 +186,20 @@ def _extract_gpio_index(gpio_el: ET.Element) -> int:
 
 
 def get_components_by_name(
-    components: list, name: str
-) -> list:
+    components: list[HardwareComponentInfo], name: str
+) -> list[HardwareComponentInfo]:
     """Filter components by exact name."""
     return [c for c in components if c.name == name]
 
 
 def get_arm_components(
-    components: list,
-) -> list:
+    components: list[HardwareComponentInfo],
+) -> list[HardwareComponentInfo]:
     """Return components whose name contains 'DianaHardwareInterface'."""
     return [c for c in components if 'DianaHardwareInterface' in c.name]
 
 
-def get_joint_command_interface_names(component: HardwareComponentInfo) -> set:
+def get_joint_command_interface_names(component: HardwareComponentInfo) -> set[str]:
     """Return the set of (joint_name, interface_name) tuples for command interfaces."""
     return {
         (j.name, ci.name) for j in component.joints for ci in j.command_interfaces
@@ -209,7 +208,7 @@ def get_joint_command_interface_names(component: HardwareComponentInfo) -> set:
 
 def get_gpio_command_interfaces(
     component: HardwareComponentInfo, interface_name: str
-) -> list:
+) -> list[GpioInfo]:
     """Return GPIOs that have a command interface with the given name."""
     return [
         g
@@ -218,11 +217,11 @@ def get_gpio_command_interfaces(
     ]
 
 
-def get_gpio_indices(gpios: list) -> list:
+def get_gpio_indices(gpios: list[GpioInfo]) -> list[int]:
     """Return sorted list of indices from a GPIO list."""
     return sorted(g.index for g in gpios)
 
 
-def get_all_registered_joint_names(components: list) -> set:
+def get_all_registered_joint_names(components: list[HardwareComponentInfo]) -> set[str]:
     """Return all joint names across all components."""
     return {j.name for c in components for j in c.joints}

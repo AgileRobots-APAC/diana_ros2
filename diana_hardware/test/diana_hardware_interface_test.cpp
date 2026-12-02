@@ -13,9 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <gmock/gmock.h>
 #include <algorithm>
+#include <array>
 #include <exception>
+#include <gmock/gmock.h>
 #include <rclcpp/rclcpp.hpp>
 
 #include <diana_hardware/diana_hardware_interface.hpp>
@@ -27,7 +28,9 @@
 #include <hardware_interface/types/hardware_interface_return_values.hpp>
 #include <hardware_interface/types/hardware_interface_type_values.hpp>
 
+#include "franka/errors.h"
 #include "franka/exception.h"
+#include "franka/robot_state.h"
 
 #include <diana_msgs/srv/set_cartesian_stiffness.hpp>
 #include <diana_msgs/srv/set_force_torque_collision_behavior.hpp>
@@ -45,36 +48,55 @@
 
 using namespace std::chrono_literals;
 
-static constexpr size_t kStateInterfaceSize = 48;  // 7*3 (pos/vel/eff) + robot_state
-                                                   // + robot_model + pose(16) + elbow(2)
-                                                   // + robot_time(1) + F/T sensor(6)
-static constexpr size_t kStateInterfaceSizeWithoutSensor = 42;  // same without F/T sensor(6)
+static constexpr size_t kStateInterfaceSize =
+    48; // 7*3 (pos/vel/eff) + robot_state
+        // + robot_model + pose(16) + elbow(2)
+        // + robot_time(1) + F/T sensor(6)
+static constexpr size_t kStateInterfaceSizeWithoutSensor =
+    42; // same without F/T sensor(6)
+// Index of joint_reflex in franka::Errors' bool array (errors.h field order).
+static constexpr size_t kJointReflexErrorIndex = 6;
 
-class DianaHardwareInterfaceTest : public ::testing::TestWithParam<std::string> {
- public:
+auto makeRobotStateWithJointReflexError() -> franka::RobotState {
+  std::array<bool, 41> error_flags{};
+  error_flags.at(kJointReflexErrorIndex) = true;
+  franka::RobotState robot_state;
+  robot_state.current_errors = franka::Errors(error_flags);
+  return robot_state;
+}
+
+class DianaHardwareInterfaceTest
+    : public ::testing::TestWithParam<std::string> {
+public:
   auto SetUp() -> void override {
-    auto urdf_string = readFileToString(TEST_CASE_DIRECTORY + robot_type + ".urdf");
-    auto parsed_hardware_infos = hardware_interface::parse_control_resources_from_urdf(urdf_string);
+    auto urdf_string =
+        readFileToString(TEST_CASE_DIRECTORY + robot_type + ".urdf");
+    auto parsed_hardware_infos =
+        hardware_interface::parse_control_resources_from_urdf(urdf_string);
     auto number_of_expected_hardware_components = 1;
 
-    ASSERT_EQ(parsed_hardware_infos.size(), number_of_expected_hardware_components);
+    ASSERT_EQ(parsed_hardware_infos.size(),
+              number_of_expected_hardware_components);
 
     default_hardware_info = parsed_hardware_infos[0];
     default_diana_hardware_interface.on_init(default_hardware_info);
   }
 
- protected:
+protected:
   std::string robot_type{"diana3"};
   std::shared_ptr<MockRobot> default_mock_robot = std::make_shared<MockRobot>();
   hardware_interface::HardwareInfo default_hardware_info;
-  diana_hardware::DianaHardwareInterface default_diana_hardware_interface{default_mock_robot,
-                                                                          robot_type};
+  diana_hardware::DianaHardwareInterface default_diana_hardware_interface{
+      default_mock_robot, robot_type};
   MockModel mock_model_;
 
-  auto readAndExportStates(const franka::RobotState& robot_state = franka::RobotState{})
+  auto readAndExportStates(
+      const franka::RobotState &robot_state = franka::RobotState{})
       -> std::vector<hardware_interface::StateInterface> {
-    EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
-    EXPECT_CALL(*default_mock_robot, getModel()).WillOnce(testing::Return(&mock_model_));
+    EXPECT_CALL(*default_mock_robot, readOnce())
+        .WillOnce(testing::Return(robot_state));
+    EXPECT_CALL(*default_mock_robot, getModel())
+        .WillOnce(testing::Return(&mock_model_));
     auto time = rclcpp::Time(0);
     auto duration = rclcpp::Duration(0, 0);
     EXPECT_EQ(default_diana_hardware_interface.read(time, duration),
@@ -82,23 +104,52 @@ class DianaHardwareInterfaceTest : public ::testing::TestWithParam<std::string> 
     return default_diana_hardware_interface.export_state_interfaces();
   }
 
+  static auto assertExportedJointStatesMatch(
+      std::vector<hardware_interface::StateInterface> &states,
+      const std::string &robot_type_name, const franka::RobotState &expected)
+      -> void {
+    auto find_state = [&states](const std::string &name) {
+      return std::find_if(
+          states.begin(), states.end(),
+          [&name](const auto &state) { return state.get_name() == name; });
+    };
+    for (size_t joint_index = 0; joint_index < k_number_of_joints;
+         ++joint_index) {
+      const std::string joint_name = robot_type_name + "_" + k_joint_name +
+                                     std::to_string(joint_index + 1);
+
+      auto position = find_state(joint_name + "/" + k_position_controller);
+      ASSERT_NE(position, states.end())
+          << "Missing: " << joint_name << "/position";
+      EXPECT_NEAR(position->get_optional().value_or(-1.0),
+                  expected.q.at(joint_index), k_EPS);
+
+      auto velocity = find_state(joint_name + "/" + k_velocity_controller);
+      ASSERT_NE(velocity, states.end())
+          << "Missing: " << joint_name << "/velocity";
+      EXPECT_NEAR(velocity->get_optional().value_or(-1.0),
+                  expected.dq.at(joint_index), k_EPS);
+
+      auto effort = find_state(joint_name + "/" + k_effort_controller);
+      ASSERT_NE(effort, states.end()) << "Missing: " << joint_name << "/effort";
+      EXPECT_NEAR(effort->get_optional().value_or(-1.0),
+                  expected.tau_J.at(joint_index), k_EPS);
+    }
+  }
+
   /* Helper function to get the response of a service */
-  template <typename service_client_type,
-            typename service_request_type,
+  template <typename service_client_type, typename service_request_type,
             typename service_response_type>
   auto get_param_service_response(
       std::function<void(std::shared_ptr<MockRobot> mock_robot)> mock_function,
-      const std::string& service_name,
-      service_response_type& response) -> void;
+      const std::string &service_name, service_response_type &response) -> void;
 };
 
-template <typename service_client_type,
-          typename service_request_type,
+template <typename service_client_type, typename service_request_type,
           typename service_response_type>
 auto DianaHardwareInterfaceTest::get_param_service_response(
     std::function<void(std::shared_ptr<MockRobot> mock_robot)> mock_function,
-    const std::string& service_name,
-    service_response_type& response) -> void {
+    const std::string &service_name, service_response_type &response) -> void {
   mock_function(default_mock_robot);
 
   auto node = rclcpp::Node::make_shared("test_node");
@@ -113,61 +164,77 @@ auto DianaHardwareInterfaceTest::get_param_service_response(
   }
 
   auto result = client->async_send_request(request);
-  if (rclcpp::spin_until_future_complete(node, result) != rclcpp::FutureReturnCode::SUCCESS) {
+  if (rclcpp::spin_until_future_complete(node, result) !=
+      rclcpp::FutureReturnCode::SUCCESS) {
     FAIL();
   }
 
-  // Response will be checked on the calling function. Because we can't use ASSERT in a non-void
-  // function
+  // Response will be checked on the calling function. Because we can't use
+  // ASSERT in a non-void function
   response = *result.get();
 }
 
-TEST_F(DianaHardwareInterfaceTest, givenUnsupportedURDFVersion_thenReturnError) {
-  auto urdf_string =
-      readFileToString(TEST_CASE_DIRECTORY + robot_type + "_unsupported_version.urdf");
-  auto parsed_hardware_infos = hardware_interface::parse_control_resources_from_urdf(urdf_string);
+TEST_F(DianaHardwareInterfaceTest,
+       givenUnsupportedURDFVersion_thenReturnError) {
+  auto urdf_string = readFileToString(TEST_CASE_DIRECTORY + robot_type +
+                                      "_unsupported_version.urdf");
+  auto parsed_hardware_infos =
+      hardware_interface::parse_control_resources_from_urdf(urdf_string);
   auto number_of_expected_hardware_components = 1;
 
-  ASSERT_EQ(parsed_hardware_infos.size(), number_of_expected_hardware_components);
+  ASSERT_EQ(parsed_hardware_infos.size(),
+            number_of_expected_hardware_components);
 
   default_hardware_info = parsed_hardware_infos[0];
-  auto return_type = default_diana_hardware_interface.on_init(default_hardware_info);
+  auto return_type =
+      default_diana_hardware_interface.on_init(default_hardware_info);
 
-  ASSERT_EQ(return_type,
-            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn::ERROR);
+  ASSERT_EQ(return_type, rclcpp_lifecycle::node_interfaces::
+                             LifecycleNodeInterface::CallbackReturn::ERROR);
 }
 
-TEST_F(DianaHardwareInterfaceTest, givenD3ComponentInfo_whenOnInitCalled_expectSuccess) {
-  auto urdf_string = readFileToString(TEST_CASE_DIRECTORY + robot_type + ".urdf");
-  auto parsed_hardware_infos = hardware_interface::parse_control_resources_from_urdf(urdf_string);
+TEST_F(DianaHardwareInterfaceTest,
+       givenDianaComponentInfo_whenOnInitCalled_expectSuccess) {
+  auto urdf_string =
+      readFileToString(TEST_CASE_DIRECTORY + robot_type + ".urdf");
+  auto parsed_hardware_infos =
+      hardware_interface::parse_control_resources_from_urdf(urdf_string);
   auto number_of_expected_hardware_components = 1;
 
-  ASSERT_EQ(parsed_hardware_infos.size(), number_of_expected_hardware_components);
+  ASSERT_EQ(parsed_hardware_infos.size(),
+            number_of_expected_hardware_components);
 
-  auto return_type = default_diana_hardware_interface.on_init(parsed_hardware_infos[0]);
+  auto return_type =
+      default_diana_hardware_interface.on_init(parsed_hardware_infos[0]);
 
-  ASSERT_EQ(return_type,
-            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(return_type, rclcpp_lifecycle::node_interfaces::
+                             LifecycleNodeInterface::CallbackReturn::SUCCESS);
 }
 
-TEST_F(DianaHardwareInterfaceTest, givenD3CommandInterfaces_thenNumberIsSetupCorrectly) {
-  const auto command_interfaces = default_diana_hardware_interface.export_command_interfaces();
+TEST_F(DianaHardwareInterfaceTest,
+       givenDianaCommandInterfaces_thenNumberIsSetupCorrectly) {
+  const auto command_interfaces =
+      default_diana_hardware_interface.export_command_interfaces();
 
-  const auto number_of_diana3_command_interfaces = 7 + 7 + 7  // for joint command interfaces
-                                                   + 6  // for cartesian velocity command interfaces
-                                                   + 2  // for elbow command interfaces
-                                                   + 16;  // for cartesian pose command interfaces
+  const auto number_of_diana_command_interfaces =
+      7 + 7 + 7 // for joint command interfaces
+      + 6       // for cartesian velocity command interfaces
+      + 2       // for elbow command interfaces
+      + 16;     // for cartesian pose command interfaces
 
-  ASSERT_EQ(command_interfaces.size(), number_of_diana3_command_interfaces);
+  ASSERT_EQ(command_interfaces.size(), number_of_diana_command_interfaces);
 }
 
-TEST_F(DianaHardwareInterfaceTest, givenThatTheRobotInterfacesSet_whenReadCalled_returnOk) {
+TEST_F(DianaHardwareInterfaceTest,
+       givenThatTheRobotInterfacesSet_whenReadCalled_returnOk) {
   franka::RobotState robot_state;
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, getModel()).WillOnce(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillOnce(testing::Return(model_address));
 
   auto time = rclcpp::Time(0, 0);
   auto duration = rclcpp::Duration(0, 0);
@@ -181,26 +248,28 @@ TEST_F(
   auto states = readAndExportStates();
 
   // Helper to find state interface by name
-  auto findState = [&states](const std::string& name) {
-    return std::find_if(states.begin(), states.end(),
-                        [&name](const auto& s) { return s.get_name() == name; });
+  auto findState = [&states](const std::string &name) {
+    return std::find_if(states.begin(), states.end(), [&name](const auto &s) {
+      return s.get_name() == name;
+    });
   };
 
   // Verify joint state interfaces exist with correct initial values
   for (size_t i = 1; i <= k_number_of_joints; i++) {
-    const std::string joint_name = robot_type + "_" + k_joint_name + std::to_string(i);
+    const std::string joint_name =
+        robot_type + "_" + k_joint_name + std::to_string(i);
 
     auto pos = findState(joint_name + "/" + k_position_controller);
     ASSERT_NE(pos, states.end()) << "Missing: " << joint_name << "/position";
-    ASSERT_EQ(pos->get_value(), 0.0);
+    ASSERT_EQ(pos->get_optional().value_or(-1.0), 0.0);
 
     auto vel = findState(joint_name + "/" + k_velocity_controller);
     ASSERT_NE(vel, states.end()) << "Missing: " << joint_name << "/velocity";
-    ASSERT_EQ(vel->get_value(), 0.0);
+    ASSERT_EQ(vel->get_optional().value_or(-1.0), 0.0);
 
     auto eff = findState(joint_name + "/" + k_effort_controller);
     ASSERT_NE(eff, states.end()) << "Missing: " << joint_name << "/effort";
-    ASSERT_EQ(eff->get_value(), 0.0);
+    ASSERT_EQ(eff->get_optional().value_or(-1.0), 0.0);
   }
 
   // Verify special interfaces exist
@@ -225,32 +294,35 @@ TEST_F(
     DianaHardwareInterfaceTest,
     given_that_the_robot_interfaces_are_set_when_call_export_state_interface_robot_model_interface_exists) {
   auto states = readAndExportStates();
-  MockModel* model_address = &mock_model_;
+  MockModel *model_address = &mock_model_;
 
   ASSERT_EQ(states[22].get_name(),
-            "diana3/robot_model");     // joint states (3*7) + robot state (1)
-  EXPECT_NEAR(states[22].get_value(),  // joint states (3*7) + robot state (1)
-              *reinterpret_cast<double*>(&model_address),
-              k_EPS);  // testing that the casted mock_model ptr
-                       // is correctly pushed to state interface
+            "diana3/robot_model"); // joint states (3*7) + robot state (1)
+
+  EXPECT_NEAR(states[22].get_optional().value_or(
+                  0.0), // joint states (3*7) + robot state (1)
+              *reinterpret_cast<double *>(&model_address), // NOLINT
+              k_EPS); // testing that the casted mock_model ptr
+                      // is correctly pushed to state interface
 }
 
 TEST_F(
     DianaHardwareInterfaceTest,
     given_that_the_robot_interfaces_are_set_when_call_export_state_interface_robot_state_interface_exists) {
-  franka::RobotState robot_state;
-  franka::RobotState* robot_state_address = &robot_state;
-  auto states = readAndExportStates(robot_state);
+  auto states = readAndExportStates();
 
-  ASSERT_EQ(states[21].get_name(),
-            "diana3/robot_state");  // joint states (3*7) , then comes robot state
-  EXPECT_NEAR(states[21].get_value(), *reinterpret_cast<double*>(&robot_state_address),
-              k_EPS);  // testing that the casted robot state ptr
-                       // is correctly pushed to state interface
+  ASSERT_EQ(
+      states[21].get_name(),
+      "diana3/robot_state"); // joint states (3*7) , then comes robot state
+
+  // The state interface exports a pointer to the RealtimeThreadSafeBox.
+  // Verify it is a valid (non-zero) pointer value.
+  ASSERT_NE(states[21].get_optional().value_or(0.0), 0.0);
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenD3StateInterfaces_whenReadCalled_thenForceTorqueValuesMatchRobotState) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenDianaStateInterfaces_whenReadCalled_thenForceTorqueValuesMatchRobotState) {
   franka::RobotState robot_state;
   robot_state.K_F_ext_hat_K = {1.5, -2.3, 0.7, -0.1, 4.2, -3.8};
 
@@ -258,22 +330,26 @@ TEST_F(DianaHardwareInterfaceTest,
 
   const std::string sensor_name = "diana3_tcp";
   const std::vector<std::string> interface_names = {
-      sensor_name + "/force.x",  sensor_name + "/force.y",  sensor_name + "/force.z",
-      sensor_name + "/torque.x", sensor_name + "/torque.y", sensor_name + "/torque.z"};
+      sensor_name + "/force.x",  sensor_name + "/force.y",
+      sensor_name + "/force.z",  sensor_name + "/torque.x",
+      sensor_name + "/torque.y", sensor_name + "/torque.z"};
 
   for (size_t i = 0; i < interface_names.size(); i++) {
-    auto it = std::find_if(states.begin(), states.end(), [&](const auto& state) {
-      return state.get_name() == interface_names[i];
-    });
+    auto it =
+        std::find_if(states.begin(), states.end(), [&](const auto &state) {
+          return state.get_name() == interface_names[i];
+        });
     ASSERT_NE(it, states.end()) << "Missing: " << interface_names[i];
-    EXPECT_NEAR(it->get_value(), robot_state.K_F_ext_hat_K[i], k_EPS)
+    EXPECT_NEAR(it->get_optional().value_or(0.0), robot_state.K_F_ext_hat_K[i],
+                k_EPS)
         << "Value mismatch for " << interface_names[i];
   }
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenNoSensorInURDF_whenExportStateInterfaces_thenNoForceTorqueInterfacesRegistered) {
-  // Simulate a hardware component without sensor declarations (e.g. mobile base)
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenNoSensorInURDF_whenExportStateInterfaces_thenNoForceTorqueInterfacesRegistered) {
+  // Simulate a hardware component without sensor declarations
   auto hardware_info_no_sensor = default_hardware_info;
   hardware_info_no_sensor.sensors.clear();
 
@@ -283,7 +359,7 @@ TEST_F(DianaHardwareInterfaceTest,
 
   franka::RobotState robot_state;
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
   EXPECT_CALL(*mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
   EXPECT_CALL(*mock_robot, getModel()).WillOnce(testing::Return(model_address));
 
@@ -295,7 +371,7 @@ TEST_F(DianaHardwareInterfaceTest,
   ASSERT_EQ(states.size(), kStateInterfaceSizeWithoutSensor);
 
   // Verify no F/T interfaces exist
-  for (const auto& state : states) {
+  for (const auto &state : states) {
     ASSERT_EQ(state.get_name().find("force."), std::string::npos)
         << "Unexpected F/T interface: " << state.get_name();
     ASSERT_EQ(state.get_name().find("torque."), std::string::npos)
@@ -303,20 +379,22 @@ TEST_F(DianaHardwareInterfaceTest,
   }
 }
 
-TEST_P(DianaHardwareInterfaceTest,
-       when_prepare_command_mode_interface_for_stop_effort_interfaces_expect_ok) {
+TEST_P(
+    DianaHardwareInterfaceTest,
+    when_prepare_command_mode_interface_for_stop_effort_interfaces_expect_ok) {
   std::string command_interface = GetParam();
 
   std::vector<std::string> stop_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     stop_interface.push_back(joint_name + "/" + command_interface);
   }
   std::vector<std::string> start_interface = {};
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 }
 
 TEST_P(
@@ -327,31 +405,34 @@ TEST_P(
   std::vector<std::string> stop_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     stop_interface.push_back(joint_name + "/" + command_interface);
   }
   std::vector<std::string> start_interface = {"diana3_joint1/effort"};
-  EXPECT_THROW(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      std::invalid_argument);
+  EXPECT_THROW(default_diana_hardware_interface.prepare_command_mode_switch(
+                   start_interface, stop_interface),
+               std::invalid_argument);
 }
 
-TEST_P(DianaHardwareInterfaceTest,
-       when_prepare_command_mode_interface_for_start_effort_interfaces_expect_ok) {
+TEST_P(
+    DianaHardwareInterfaceTest,
+    when_prepare_command_mode_interface_for_start_effort_interfaces_expect_ok) {
   std::string command_interface = GetParam();
 
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + command_interface);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 }
 
 TEST_P(
@@ -362,38 +443,41 @@ TEST_P(
   std::vector<std::string> start_interface, stop_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     stop_interface.push_back(joint_name + "/" + command_interface);
   }
 
   start_interface = {"diana3_joint1/effort"};
 
-  EXPECT_THROW(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      std::invalid_argument);
+  EXPECT_THROW(default_diana_hardware_interface.prepare_command_mode_switch(
+                   start_interface, stop_interface),
+               std::invalid_argument);
 }
 
 TEST_P(DianaHardwareInterfaceTest, whenWriteCalled_expectOk) {
   std::string command_interface = GetParam();
 
-  EXPECT_CALL(*default_mock_robot, writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0}));
+  EXPECT_CALL(*default_mock_robot,
+              writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0}));
 
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + command_interface);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
   // can call write only after performing command mode switch
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
   const auto time = rclcpp::Time(0, 0);
   const auto duration = rclcpp::Duration(0, 0);
@@ -406,29 +490,35 @@ TEST_P(DianaHardwareInterfaceTest, whenWriteCalled_expectOk) {
             hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest, whenWriteCalledWithInifiteCommand_expectError) {
+TEST_F(DianaHardwareInterfaceTest,
+       whenWriteCalledWithInifiteCommand_expectError) {
   franka::RobotState robot_state;
-  robot_state.q = std::array<double, 7>{std::numeric_limits<double>::infinity()};
+  robot_state.q =
+      std::array<double, 7>{std::numeric_limits<double>::infinity()};
 
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0})).Times(0);
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot,
+              writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0}))
+      .Times(0);
 
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + k_position_controller);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
   // can call write only after performing command mode switch
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
   const auto time = rclcpp::Time(0, 0);
   const auto duration = rclcpp::Duration(0, 0);
@@ -442,24 +532,27 @@ TEST_F(DianaHardwareInterfaceTest, whenWriteCalledWithInifiteCommand_expectError
 TEST_F(
     DianaHardwareInterfaceTest,
     givenPositionJointCommandInterfaceInitialized_ifWriteCalledWithoutRead_expectWriteOnceNotToBeCalled) {
-  EXPECT_CALL(*default_mock_robot, writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0})).Times(0);
+  EXPECT_CALL(*default_mock_robot,
+              writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0}))
+      .Times(0);
 
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + k_position_controller);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
   // can call write only after performing command mode switch
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
   const auto time = rclcpp::Time(0, 0);
   const auto duration = rclcpp::Duration(0, 0);
@@ -472,24 +565,31 @@ TEST_F(DianaHardwareInterfaceTest, when_on_activate_called_expect_success) {
   franka::RobotState robot_state;
 
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, getModel()).WillOnce(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillOnce(testing::Return(model_address));
 
-  ASSERT_EQ(default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
-            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+          CallbackReturn::SUCCESS);
 }
 
 TEST_F(DianaHardwareInterfaceTest, when_on_deactivate_called_expect_success) {
   EXPECT_CALL(*default_mock_robot, stopRobot());
 
-  ASSERT_EQ(default_diana_hardware_interface.on_deactivate(rclcpp_lifecycle::State()),
-            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_deactivate(rclcpp_lifecycle::State()),
+      rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+          CallbackReturn::SUCCESS);
 }
 
-TEST_P(DianaHardwareInterfaceTest,
-       given_start_effort_interface_prepared_when_perform_command_mode_switch_called_expect_ok) {
+TEST_P(
+    DianaHardwareInterfaceTest,
+    given_start_effort_interface_prepared_when_perform_command_mode_switch_called_expect_ok) {
   std::string command_interface = GetParam();
 
   if (command_interface == k_effort_controller) {
@@ -503,23 +603,25 @@ TEST_P(DianaHardwareInterfaceTest,
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + command_interface);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 }
 
-TEST_P(DianaHardwareInterfaceTest,
-       given_that_effort_control_started_perform_command_mode_switch_stop_expect_ok) {
+TEST_P(
+    DianaHardwareInterfaceTest,
+    given_that_effort_control_started_perform_command_mode_switch_stop_expect_ok) {
   std::string command_interface = GetParam();
 
   EXPECT_CALL(*default_mock_robot, stopRobot()).Times(2);
@@ -527,47 +629,51 @@ TEST_P(DianaHardwareInterfaceTest,
   std::vector<std::string> start_interface;
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     start_interface.push_back(joint_name + "/" + command_interface);
   }
 
   std::vector<std::string> stop_interface = {};
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    const std::string joint_name = k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
+    const std::string joint_name =
+        k_robot_type + "_" + k_joint_name + std::to_string(i + 1);
     stop_interface.push_back(joint_name + "/" + command_interface);
   }
 
   start_interface.clear();
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 }
 
 TEST_F(
     DianaHardwareInterfaceTest,
     given_param_service_server_setup_when_set_joint_stiffness_service_called_expect_robot_set_joint_stiffness_to_be_called) {
-  auto expect_call_set_joint_stiffness = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setJointStiffness(testing::_)).Times(1);
-  };
+  auto expect_call_set_joint_stiffness =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setJointStiffness(testing::_)).Times(1);
+      };
   diana_msgs::srv::SetJointStiffness::Response response;
   get_param_service_response<diana_msgs::srv::SetJointStiffness,
                              diana_msgs::srv::SetJointStiffness::Request,
                              diana_msgs::srv::SetJointStiffness::Response>(
-      expect_call_set_joint_stiffness, "service_server/set_joint_stiffness", response);
+      expect_call_set_joint_stiffness, "service_server/set_joint_stiffness",
+      response);
 
   ASSERT_TRUE(response.success) << "service error: " << response.error;
 }
@@ -575,14 +681,16 @@ TEST_F(
 TEST_F(
     DianaHardwareInterfaceTest,
     given_param_service_server_setup_when_set_joint_cartesian_service_called_expect_robot_set_joint_cartesian_to_be_called) {
-  auto expect_call_set_cartesian_stiffness = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_)).Times(1);
-  };
+  auto expect_call_set_cartesian_stiffness =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_)).Times(1);
+      };
   diana_msgs::srv::SetCartesianStiffness::Response response;
   get_param_service_response<diana_msgs::srv::SetCartesianStiffness,
                              diana_msgs::srv::SetCartesianStiffness::Request,
                              diana_msgs::srv::SetCartesianStiffness::Response>(
-      expect_call_set_cartesian_stiffness, "service_server/set_cartesian_stiffness", response);
+      expect_call_set_cartesian_stiffness,
+      "service_server/set_cartesian_stiffness", response);
 
   ASSERT_TRUE(response.success) << "service error: " << response.error;
 }
@@ -594,7 +702,8 @@ TEST_F(
     EXPECT_CALL(*mock_robot, setLoad(testing::_)).Times(1);
   };
   diana_msgs::srv::SetLoad::Response response;
-  get_param_service_response<diana_msgs::srv::SetLoad, diana_msgs::srv::SetLoad::Request,
+  get_param_service_response<diana_msgs::srv::SetLoad,
+                             diana_msgs::srv::SetLoad::Request,
                              diana_msgs::srv::SetLoad::Response>(
       expect_call_set_load, "service_server/set_load", response);
 
@@ -608,7 +717,8 @@ TEST_F(
     EXPECT_CALL(*mock_robot, setTCPFrame(testing::_)).Times(1);
   };
   diana_msgs::srv::SetTCPFrame::Response response;
-  get_param_service_response<diana_msgs::srv::SetTCPFrame, diana_msgs::srv::SetTCPFrame::Request,
+  get_param_service_response<diana_msgs::srv::SetTCPFrame,
+                             diana_msgs::srv::SetTCPFrame::Request,
                              diana_msgs::srv::SetTCPFrame::Response>(
       expect_call_set_tcp_frame, "service_server/set_tcp_frame", response);
 
@@ -618,14 +728,16 @@ TEST_F(
 TEST_F(
     DianaHardwareInterfaceTest,
     given_param_service_server_setup_when_set_stiffness_frame_service_called_expect_robot_set_stiffness_frame_to_be_called) {
-  auto expect_call_set_stiffness_frame = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setStiffnessFrame(testing::_)).Times(1);
-  };
+  auto expect_call_set_stiffness_frame =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setStiffnessFrame(testing::_)).Times(1);
+      };
   diana_msgs::srv::SetStiffnessFrame::Response response;
   get_param_service_response<diana_msgs::srv::SetStiffnessFrame,
                              diana_msgs::srv::SetStiffnessFrame::Request,
                              diana_msgs::srv::SetStiffnessFrame::Response>(
-      expect_call_set_stiffness_frame, "service_server/set_stiffness_frame", response);
+      expect_call_set_stiffness_frame, "service_server/set_stiffness_frame",
+      response);
 
   ASSERT_TRUE(response.success) << "service error: " << response.error;
 }
@@ -635,12 +747,14 @@ TEST_F(
     given_param_service_server_setup_when_set_force_torque_collision_behavior_service_called_expect_same_function_in_robot_class_to_be_called) {
   auto expect_call_set_force_torque_collision_behavior =
       [&](std::shared_ptr<MockRobot> mock_robot) {
-        EXPECT_CALL(*mock_robot, setForceTorqueCollisionBehavior(testing::_)).Times(1);
+        EXPECT_CALL(*mock_robot, setForceTorqueCollisionBehavior(testing::_))
+            .Times(1);
       };
   diana_msgs::srv::SetForceTorqueCollisionBehavior::Response response;
-  get_param_service_response<diana_msgs::srv::SetForceTorqueCollisionBehavior,
-                             diana_msgs::srv::SetForceTorqueCollisionBehavior::Request,
-                             diana_msgs::srv::SetForceTorqueCollisionBehavior::Response>(
+  get_param_service_response<
+      diana_msgs::srv::SetForceTorqueCollisionBehavior,
+      diana_msgs::srv::SetForceTorqueCollisionBehavior::Request,
+      diana_msgs::srv::SetForceTorqueCollisionBehavior::Response>(
       expect_call_set_force_torque_collision_behavior,
       "service_server/set_force_torque_collision_behavior", response);
 
@@ -650,15 +764,17 @@ TEST_F(
 TEST_F(
     DianaHardwareInterfaceTest,
     given_param_service_server_setup_when_set_full_collision_behavior_service_called_expect_same_function_in_robot_class_to_be_called) {
-  auto expect_call_set_full_collision_behavior = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setFullCollisionBehavior(testing::_)).Times(1);
-  };
+  auto expect_call_set_full_collision_behavior =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setFullCollisionBehavior(testing::_)).Times(1);
+      };
   diana_msgs::srv::SetFullCollisionBehavior::Response response;
-  get_param_service_response<diana_msgs::srv::SetFullCollisionBehavior,
-                             diana_msgs::srv::SetFullCollisionBehavior::Request,
-                             diana_msgs::srv::SetFullCollisionBehavior::Response>(
-      expect_call_set_full_collision_behavior, "service_server/set_full_collision_behavior",
-      response);
+  get_param_service_response<
+      diana_msgs::srv::SetFullCollisionBehavior,
+      diana_msgs::srv::SetFullCollisionBehavior::Request,
+      diana_msgs::srv::SetFullCollisionBehavior::Response>(
+      expect_call_set_full_collision_behavior,
+      "service_server/set_full_collision_behavior", response);
 
   ASSERT_TRUE(response.success) << "service error: " << response.error;
 }
@@ -667,92 +783,114 @@ TEST_F(
     DianaHardwareInterfaceTest,
     given_param_service_server_setup_when_set_default_behavior_service_called_expect_robot_set_joint_and_cartesian_stiffness_to_be_called) {
   auto expect_call_set_stiffness = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot,
-                setJointStiffness(testing::Pointee(testing::Field(
-                    &diana_msgs::srv::SetJointStiffness::Request::joint_stiffness,
-                    testing::ElementsAre(600.0, 600.0, 400.0, 100.0, 100.0, 100.0, 100.0)))))
+    EXPECT_CALL(
+        *mock_robot,
+        setJointStiffness(testing::Pointee(testing::Field(
+            &diana_msgs::srv::SetJointStiffness::Request::joint_stiffness,
+            testing::ElementsAre(600.0, 600.0, 400.0, 100.0, 100.0, 100.0,
+                                 100.0)))))
         .Times(1);
-    EXPECT_CALL(*mock_robot,
-                setCartesianStiffness(testing::Pointee(testing::Field(
-                    &diana_msgs::srv::SetCartesianStiffness::Request::cartesian_stiffness,
-                    testing::ElementsAre(600.0, 600.0, 600.0, 200.0, 200.0, 200.0)))))
+    EXPECT_CALL(
+        *mock_robot,
+        setCartesianStiffness(testing::Pointee(testing::Field(
+            &diana_msgs::srv::SetCartesianStiffness::Request::
+                cartesian_stiffness,
+            testing::ElementsAre(600.0, 600.0, 600.0, 200.0, 200.0, 200.0)))))
         .Times(1);
   };
   std_srvs::srv::Trigger::Response response;
-  get_param_service_response<std_srvs::srv::Trigger, std_srvs::srv::Trigger::Request,
+  get_param_service_response<std_srvs::srv::Trigger,
+                             std_srvs::srv::Trigger::Request,
                              std_srvs::srv::Trigger::Response>(
-      expect_call_set_stiffness, "service_server/set_default_behavior", response);
+      expect_call_set_stiffness, "service_server/set_default_behavior",
+      response);
 
   ASSERT_TRUE(response.success) << "service error: " << response.message;
 }
 
-TEST_F(DianaHardwareInterfaceTest, set_default_behavior_with_unknown_robot_type_returns_error) {
+TEST_F(DianaHardwareInterfaceTest,
+       set_default_behavior_with_unknown_robot_type_returns_error) {
   auto expect_no_stiffness_call = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, getRobotType()).WillRepeatedly(testing::Return("unknown"));
+    EXPECT_CALL(*mock_robot, getRobotType())
+        .WillRepeatedly(testing::Return("unknown"));
     EXPECT_CALL(*mock_robot, setJointStiffness(testing::_)).Times(0);
     EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_)).Times(0);
   };
   std_srvs::srv::Trigger::Response response;
-  get_param_service_response<std_srvs::srv::Trigger, std_srvs::srv::Trigger::Request,
+  get_param_service_response<std_srvs::srv::Trigger,
+                             std_srvs::srv::Trigger::Request,
                              std_srvs::srv::Trigger::Response>(
-      expect_no_stiffness_call, "service_server/set_default_behavior", response);
+      expect_no_stiffness_call, "service_server/set_default_behavior",
+      response);
 
   ASSERT_FALSE(response.success);
   ASSERT_FALSE(response.message.empty());
 }
 
 TEST_F(DianaHardwareInterfaceTest, set_default_behavior_throws_error) {
-  auto set_joint_stiffness_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setJointStiffness(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
-    EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_)).Times(0);
-  };
+  auto set_joint_stiffness_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setJointStiffness(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw(franka::NetworkException("network error")));
+        EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_)).Times(0);
+      };
   std_srvs::srv::Trigger::Response response;
-  get_param_service_response<std_srvs::srv::Trigger, std_srvs::srv::Trigger::Request,
+  get_param_service_response<std_srvs::srv::Trigger,
+                             std_srvs::srv::Trigger::Request,
                              std_srvs::srv::Trigger::Response>(
-      set_joint_stiffness_mock_throw, "service_server/set_default_behavior", response);
+      set_joint_stiffness_mock_throw, "service_server/set_default_behavior",
+      response);
 
   ASSERT_FALSE(response.success);
   ASSERT_FALSE(response.message.empty());
 }
 
-TEST_F(DianaHardwareInterfaceTest, given_mismatching_robot_type_when_on_init_expect_error) {
+TEST_F(DianaHardwareInterfaceTest,
+       given_mismatching_robot_type_when_on_init_expect_error) {
   auto mock_robot = std::make_shared<MockRobot>();
   diana_hardware::DianaHardwareInterface hw_interface{mock_robot, "diana7g2"};
   auto hardware_info = default_hardware_info;
   hardware_info.hardware_parameters["robot_type"] = "diana7g2";
 
   ASSERT_EQ(hw_interface.on_init(hardware_info),
-            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn::ERROR);
+            rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+                CallbackReturn::ERROR);
 }
 
 TEST_F(DianaHardwareInterfaceTest, set_joint_stiffness_throws_error) {
-  auto set_joint_stiffness_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setJointStiffness(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw((franka::NetworkException("network error"))));
-  };
+  auto set_joint_stiffness_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setJointStiffness(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw((franka::NetworkException("network error"))));
+      };
   diana_msgs::srv::SetJointStiffness::Response response;
   get_param_service_response<diana_msgs::srv::SetJointStiffness,
                              diana_msgs::srv::SetJointStiffness::Request,
                              diana_msgs::srv::SetJointStiffness::Response>(
-      set_joint_stiffness_mock_throw, "service_server/set_joint_stiffness", response);
+      set_joint_stiffness_mock_throw, "service_server/set_joint_stiffness",
+      response);
 
   ASSERT_FALSE(response.success);
 }
 
 TEST_F(DianaHardwareInterfaceTest, set_cartesian_stiffness_throws_error) {
-  auto set_cartesian_stiffness_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
-  };
+  auto set_cartesian_stiffness_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setCartesianStiffness(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw(franka::NetworkException("network error")));
+      };
   diana_msgs::srv::SetCartesianStiffness::Response response;
   get_param_service_response<diana_msgs::srv::SetCartesianStiffness,
                              diana_msgs::srv::SetCartesianStiffness::Request,
                              diana_msgs::srv::SetCartesianStiffness::Response>(
-      set_cartesian_stiffness_mock_throw, "service_server/set_cartesian_stiffness", response);
+      set_cartesian_stiffness_mock_throw,
+      "service_server/set_cartesian_stiffness", response);
   ASSERT_FALSE(response.success);
   ASSERT_FALSE(response.error.empty());
 }
@@ -761,10 +899,12 @@ TEST_F(DianaHardwareInterfaceTest, set_load_throws_error) {
   auto set_load_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
     EXPECT_CALL(*mock_robot, setLoad(testing::_))
         .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
+        .WillRepeatedly(
+            testing::Throw(franka::NetworkException("network error")));
   };
   diana_msgs::srv::SetLoad::Response response;
-  get_param_service_response<diana_msgs::srv::SetLoad, diana_msgs::srv::SetLoad::Request,
+  get_param_service_response<diana_msgs::srv::SetLoad,
+                             diana_msgs::srv::SetLoad::Request,
                              diana_msgs::srv::SetLoad::Response>(
       set_load_mock_throw, "service_server/set_load", response);
 
@@ -776,10 +916,12 @@ TEST_F(DianaHardwareInterfaceTest, set_EE_frame_throws_error) {
   auto set_tcp_frame_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
     EXPECT_CALL(*mock_robot, setTCPFrame(testing::_))
         .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
+        .WillRepeatedly(
+            testing::Throw(franka::NetworkException("network error")));
   };
   diana_msgs::srv::SetTCPFrame::Response response;
-  get_param_service_response<diana_msgs::srv::SetTCPFrame, diana_msgs::srv::SetTCPFrame::Request,
+  get_param_service_response<diana_msgs::srv::SetTCPFrame,
+                             diana_msgs::srv::SetTCPFrame::Request,
                              diana_msgs::srv::SetTCPFrame::Response>(
       set_tcp_frame_mock_throw, "service_server/set_tcp_frame", response);
   ASSERT_FALSE(response.success);
@@ -787,31 +929,38 @@ TEST_F(DianaHardwareInterfaceTest, set_EE_frame_throws_error) {
 }
 
 TEST_F(DianaHardwareInterfaceTest, set_K_frame_throws_error) {
-  auto set_stiffness_frame_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setStiffnessFrame(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
-  };
+  auto set_stiffness_frame_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setStiffnessFrame(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw(franka::NetworkException("network error")));
+      };
   diana_msgs::srv::SetStiffnessFrame::Response response;
   get_param_service_response<diana_msgs::srv::SetStiffnessFrame,
                              diana_msgs::srv::SetStiffnessFrame::Request,
                              diana_msgs::srv::SetStiffnessFrame::Response>(
-      set_stiffness_frame_mock_throw, "service_server/set_stiffness_frame", response);
+      set_stiffness_frame_mock_throw, "service_server/set_stiffness_frame",
+      response);
   ASSERT_FALSE(response.success);
   ASSERT_FALSE(response.error.empty());
 }
 
-TEST_F(DianaHardwareInterfaceTest, set_force_torque_collision_behavior_throws_error) {
-  auto set_force_torque_collision_behavior_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setForceTorqueCollisionBehavior(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
-  };
+TEST_F(DianaHardwareInterfaceTest,
+       set_force_torque_collision_behavior_throws_error) {
+  auto set_force_torque_collision_behavior_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setForceTorqueCollisionBehavior(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw(franka::NetworkException("network error")));
+      };
 
   diana_msgs::srv::SetForceTorqueCollisionBehavior::Response response;
-  get_param_service_response<diana_msgs::srv::SetForceTorqueCollisionBehavior,
-                             diana_msgs::srv::SetForceTorqueCollisionBehavior::Request,
-                             diana_msgs::srv::SetForceTorqueCollisionBehavior::Response>(
+  get_param_service_response<
+      diana_msgs::srv::SetForceTorqueCollisionBehavior,
+      diana_msgs::srv::SetForceTorqueCollisionBehavior::Request,
+      diana_msgs::srv::SetForceTorqueCollisionBehavior::Response>(
       set_force_torque_collision_behavior_mock_throw,
       "service_server/set_force_torque_collision_behavior", response);
   ASSERT_FALSE(response.success);
@@ -819,33 +968,38 @@ TEST_F(DianaHardwareInterfaceTest, set_force_torque_collision_behavior_throws_er
 }
 
 TEST_F(DianaHardwareInterfaceTest, set_full_collision_behavior_throws_error) {
-  auto set_full_collision_behavior_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
-    EXPECT_CALL(*mock_robot, setFullCollisionBehavior(testing::_))
-        .Times(1)
-        .WillRepeatedly(testing::Throw(franka::NetworkException("network error")));
-  };
+  auto set_full_collision_behavior_mock_throw =
+      [&](std::shared_ptr<MockRobot> mock_robot) {
+        EXPECT_CALL(*mock_robot, setFullCollisionBehavior(testing::_))
+            .Times(1)
+            .WillRepeatedly(
+                testing::Throw(franka::NetworkException("network error")));
+      };
   diana_msgs::srv::SetFullCollisionBehavior::Response response;
-  get_param_service_response<diana_msgs::srv::SetFullCollisionBehavior,
-                             diana_msgs::srv::SetFullCollisionBehavior::Request,
-                             diana_msgs::srv::SetFullCollisionBehavior::Response>(
-      set_full_collision_behavior_mock_throw, "service_server/set_full_collision_behavior",
-      response);
+  get_param_service_response<
+      diana_msgs::srv::SetFullCollisionBehavior,
+      diana_msgs::srv::SetFullCollisionBehavior::Request,
+      diana_msgs::srv::SetFullCollisionBehavior::Response>(
+      set_full_collision_behavior_mock_throw,
+      "service_server/set_full_collision_behavior", response);
   ASSERT_FALSE(response.success);
   ASSERT_FALSE(response.error.empty());
 }
 
 TEST_F(DianaHardwareInterfaceTest,
        set_load_throws_invalid_operation_exception_returns_error_not_crash) {
-  // Regression test: before the fix, throwing InvalidOperationException (e.g. calling
-  // setLoad during an active move) would escape uncaught and crash the process.
+  // Regression test: before the fix, throwing InvalidOperationException (e.g.
+  // calling setLoad during an active move) would escape uncaught and crash the
+  // process.
   auto set_load_mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
     EXPECT_CALL(*mock_robot, setLoad(testing::_))
         .Times(1)
-        .WillRepeatedly(
-            testing::Throw(franka::InvalidOperationException("setLoad not possible during move")));
+        .WillRepeatedly(testing::Throw(franka::InvalidOperationException(
+            "setLoad not possible during move")));
   };
   diana_msgs::srv::SetLoad::Response response;
-  get_param_service_response<diana_msgs::srv::SetLoad, diana_msgs::srv::SetLoad::Request,
+  get_param_service_response<diana_msgs::srv::SetLoad,
+                             diana_msgs::srv::SetLoad::Request,
                              diana_msgs::srv::SetLoad::Response>(
       set_load_mock_throw, "service_server/set_load", response);
 
@@ -858,7 +1012,8 @@ TEST_F(DianaHardwareInterfaceTest,
   auto mock_throw = [&](std::shared_ptr<MockRobot> mock_robot) {
     EXPECT_CALL(*mock_robot, setJointStiffness(testing::_))
         .Times(1)
-        .WillRepeatedly(testing::Throw(franka::ControlException("reflex during param set")));
+        .WillRepeatedly(testing::Throw(
+            franka::ControlException("reflex during param set")));
   };
   diana_msgs::srv::SetJointStiffness::Response response;
   get_param_service_response<diana_msgs::srv::SetJointStiffness,
@@ -871,133 +1026,407 @@ TEST_F(DianaHardwareInterfaceTest,
 }
 
 // Tests for eager claiming bug fix - these would fail before the fix
-TEST_F(DianaHardwareInterfaceTest,
-       when_prepare_command_mode_with_mixed_hardware_interfaces_only_claims_own_interfaces) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    when_prepare_command_mode_with_mixed_hardware_interfaces_only_claims_own_interfaces) {
   // This test demonstrates the fix for the eager claiming bug
-  // Previously, would claim ANY interface ending with "position"
+  // Previously, Franka would claim ANY interface ending with "position"
   // Now it only claims interfaces that it actually exports
   std::vector<std::string> mixed_interfaces = {
-      // interfaces (should be claimed)
+      // Diana interfaces (should be claimed)
       robot_type + "_joint1/position", robot_type + "_joint2/position",
       robot_type + "_joint3/position", robot_type + "_joint4/position",
       robot_type + "_joint5/position", robot_type + "_joint6/position",
       robot_type + "_joint7/position",
 
-      // Gripper interfaces (should NOT be claimed)
+      // Gripper interfaces (should NOT be claimed by Diana)
       "gripper_finger1/position", "gripper_finger2/position",
 
-      // External sensor interfaces (should NOT be claimed)
+      // External sensor interfaces (should NOT be claimed by Diana)
       "force_sensor/force", "external_joint/position"};
 
   std::vector<std::string> empty_interfaces = {};
 
-  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(mixed_interfaces,
-                                                                         empty_interfaces),
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                mixed_interfaces, empty_interfaces),
             hardware_interface::return_type::OK);
 }
 
 TEST_F(DianaHardwareInterfaceTest,
        when_prepare_command_mode_with_foreign_interfaces_expect_ignore) {
-  // Test that completely ignores interfaces from other hardware
+  // Test that Diana completely ignores interfaces from other hardware
   std::vector<std::string> only_gripper_interfaces = {
-      "gripper_finger1/position", "gripper_finger2/position", "gripper_finger1/velocity",
-      "gripper_finger2/velocity"};
+      "gripper_finger1/position", "gripper_finger2/position",
+      "gripper_finger1/velocity", "gripper_finger2/velocity"};
 
   std::vector<std::string> empty_interfaces = {};
 
-  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(only_gripper_interfaces,
-                                                                         empty_interfaces),
+  ASSERT_EQ(default_diana_hardware_interface.prepare_command_mode_switch(
+                only_gripper_interfaces, empty_interfaces),
             hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenControlExceptionDuringRead_whenReadCalled_expectErrorAndStopRobot) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenControlExceptionDuringRead_whenWriteCalled_thenDeactivateWithoutStoppingRobot) {
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
-  EXPECT_CALL(*default_mock_robot, getModel()).WillOnce(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillOnce(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Throw(franka::ControlException("test reflex error")));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+  // read() catches ControlException, latches, returns OK so the write cycle can
+  // request DEACTIVATE.
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::DEACTIVATE);
+  // Still latched: write keeps requesting DEACTIVATE and must not call
+  // stopRobot.
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::DEACTIVATE);
+}
+
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenControlFaultLatched_whenReadCalledAgain_thenRobotStateIsNotRefreshed) {
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+
+  franka::RobotState pre_fault_state;
+  pre_fault_state.q = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7};
+  pre_fault_state.dq = {1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7};
+  pre_fault_state.tau_J = {2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7};
+
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillOnce(testing::Return(model_address));
+  // One successful read, one ControlException that latches. Further read()
+  // calls must not invoke readOnce — gmock fails on unexpected calls after this
+  // sequence is exhausted.
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(pre_fault_state))
+      .WillOnce(testing::Throw(franka::ControlException("test control fault")));
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+
+  auto states = default_diana_hardware_interface.export_state_interfaces();
+  assertExportedJointStatesMatch(states, robot_type, pre_fault_state);
+
+  // ControlException latches the fault and returns OK without refreshing
+  // exported state.
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+  assertExportedJointStatesMatch(states, robot_type, pre_fault_state);
+
+  // While latched, read() keeps returning OK and must leave exported state
+  // untouched.
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+  assertExportedJointStatesMatch(states, robot_type, pre_fault_state);
+}
+
+TEST_F(DianaHardwareInterfaceTest,
+       givenNetworkExceptionDuringRead_whenReadCalled_thenReturnsError) {
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillOnce(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .Times(1)
+      .WillOnce(testing::Throw(franka::NetworkException("connection lost")));
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+  // NetworkException is not a control-fault latch — read must surface ERROR.
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::ERROR);
+}
+
+TEST_F(DianaHardwareInterfaceTest,
+       givenNetworkExceptionDuringWrite_whenWriteCalled_thenReturnsError) {
+  franka::RobotState robot_state;
+  robot_state.q = std::array<double, 7>{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7};
+  robot_state.dq = std::array<double, 7>{1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7};
+  robot_state.tau_J = std::array<double, 7>{2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7};
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+  auto expected_positions =
+      std::vector<double>{robot_state.q.begin(), robot_state.q.end()};
+
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(testing::AnyNumber());
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface());
+
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
+
+  std::vector<std::string> start_interface;
+  for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
+                              k_position_controller);
+  }
+  std::vector<std::string> stop_interface = {};
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
+  testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
+
+  // NetworkException must not be absorbed by the mode-switch runtime_error
+  // path.
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
+  EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions))
+      .Times(1)
+      .WillOnce(testing::Throw(franka::NetworkException("connection lost")));
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::ERROR);
+}
+
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenControlExceptionDuringWrite_whenWriteCalled_thenLatchesAndReturnsDeactivate) {
+  franka::RobotState robot_state;
+  robot_state.q = std::array<double, 7>{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7};
+  robot_state.dq = std::array<double, 7>{1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7};
+  robot_state.tau_J = std::array<double, 7>{2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7};
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+  auto expected_positions =
+      std::vector<double>{robot_state.q.begin(), robot_state.q.end()};
+
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(testing::AnyNumber());
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface());
+
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
+
+  std::vector<std::string> start_interface;
+  for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
+                              k_position_controller);
+  }
+  std::vector<std::string> stop_interface = {};
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
+  testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
+
+  // After mode switch, ControlException on write must DEACTIVATE without
+  // stopRobot.
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
+  EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions))
+      .Times(1)
+      .WillOnce(testing::Throw(franka::ControlException("test write reflex")));
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+
+  auto states = default_diana_hardware_interface.export_state_interfaces();
+  assertExportedJointStatesMatch(states, robot_type, robot_state);
+
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::DEACTIVATE);
+  // Write-path ControlException latches: exported state stays at last
+  // successful read, and a second write must DEACTIVATE without calling
+  // writeOnce again (enforced by Times(1)).
+  assertExportedJointStatesMatch(states, robot_type, robot_state);
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::DEACTIVATE);
+  assertExportedJointStatesMatch(states, robot_type, robot_state);
+}
+
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenControlExceptionDuringActivationRead_whenOnActivateCalled_thenActivationFails) {
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(
+          testing::Throw(franka::ControlException("test activation reflex")));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
+
+  // read() returns OK after latching; activation must still fail before buffer
+  // inspect.
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::FAILURE);
+}
+
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenReflexRobotStateDuringActivation_whenOnActivateCalled_thenActivationFails) {
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+  franka::RobotState reflex_state;
+  reflex_state.robot_mode = franka::RobotMode::kReflex;
+  franka::RobotState recovered_state;
+
+  auto time = rclcpp::Time(0, 0);
+  auto duration = rclcpp::Duration(0, 0);
+
+  // Operational ControlException → read OK + write DEACTIVATE; on_deactivate
+  // clears the latch.
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
   EXPECT_CALL(*default_mock_robot, readOnce())
       .WillOnce(testing::Throw(franka::ControlException("test reflex error")));
   EXPECT_CALL(*default_mock_robot, stopRobot()).Times(1);
 
-  auto time = rclcpp::Time(0, 0);
-  auto duration = rclcpp::Duration(0, 0);
-  auto return_type = default_diana_hardware_interface.read(time, duration);
-  ASSERT_EQ(return_type, hardware_interface::return_type::ERROR);
-}
+  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+            hardware_interface::return_type::OK);
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+            hardware_interface::return_type::DEACTIVATE);
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_deactivate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
+  testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
 
-TEST_F(DianaHardwareInterfaceTest, givenControlExceptionDuringRead_whenReadCalledAgain_expectOk) {
-  MockModel mock_model;
-  MockModel* model_address = &mock_model;
-  franka::RobotState robot_state;
-
-  EXPECT_CALL(*default_mock_robot, getModel()).WillRepeatedly(testing::Return(model_address));
+  // After deactivate, real HW returns a RobotState with kReflex (not another
+  // ControlException). State-based activation FAILURE must not call stopRobot.
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
   EXPECT_CALL(*default_mock_robot, readOnce())
-      .WillOnce(testing::Throw(franka::ControlException("test reflex error")))
-      .WillOnce(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(1);
+      .WillOnce(testing::Return(reflex_state))
+      .WillOnce(testing::Return(recovered_state));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
 
-  auto time = rclcpp::Time(0, 0);
-  auto duration = rclcpp::Duration(0, 0);
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::FAILURE);
 
-  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
-            hardware_interface::return_type::ERROR);
-  ASSERT_EQ(default_diana_hardware_interface.read(time, duration),
+  // Retry after the robot reports a recovered state succeeds and clears the
+  // control-fault latch.
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
+  ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
             hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest, whenOnActivateCalled_expectRunningFlagsReset) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenCurrentErrorsDuringActivation_whenOnActivateCalled_thenActivationFailsWithoutStopRobot) {
+  MockModel mock_model;
+  MockModel *model_address = &mock_model;
+  const franka::RobotState error_state = makeRobotStateWithJointReflexError();
+
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(error_state));
+  EXPECT_CALL(*default_mock_robot, stopRobot()).Times(0);
+
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::FAILURE);
+}
+
+TEST_F(DianaHardwareInterfaceTest,
+       whenOnActivateCalled_expectRunningFlagsReset) {
   franka::RobotState robot_state;
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
   // First, start a position interface so running flag is set
   EXPECT_CALL(*default_mock_robot, stopRobot()).Times(testing::AnyNumber());
   EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface());
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillRepeatedly(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, getModel()).WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
 
   std::vector<std::string> start_interface;
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    start_interface.push_back(k_robot_type + "_" + k_joint_name + std::to_string(i + 1) + "/" +
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
                               k_position_controller);
   }
   std::vector<std::string> stop_interface = {};
 
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface);
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
 
   // Now call on_activate — running flags should be reset
-  ASSERT_EQ(default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
-            CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
 
   // After on_activate, perform_command_mode_switch should re-initialize because
   // running flag was reset (initializeJointPositionInterface called again)
   EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface());
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface),
-      hardware_interface::return_type::OK);
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                start_interface, stop_interface),
+            hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenPositionInterfaceActiveAndUsed_whenOnActivateCalledAgain_expectWriteBlocksUntilRead) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenPositionInterfaceActiveAndUsed_whenOnActivateCalledAgain_expectWriteBlocksUntilRead) {
   franka::RobotState robot_state;
   robot_state.q = std::array<double, 7>{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7};
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
-  auto expected_positions = std::vector<double>{robot_state.q.begin(), robot_state.q.end()};
+  auto expected_positions =
+      std::vector<double>{robot_state.q.begin(), robot_state.q.end()};
 
   EXPECT_CALL(*default_mock_robot, stopRobot()).Times(testing::AnyNumber());
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillRepeatedly(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, getModel()).WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
   EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface()).Times(2);
-  EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions)).Times(testing::AnyNumber());
+  EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions))
+      .Times(testing::AnyNumber());
 
   std::vector<std::string> start_interface;
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    start_interface.push_back(k_robot_type + "_" + k_joint_name + std::to_string(i + 1) + "/" +
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
                               k_position_controller);
   }
   std::vector<std::string> stop_interface = {};
@@ -1005,9 +1434,12 @@ TEST_F(DianaHardwareInterfaceTest,
   const auto time = rclcpp::Time(0, 0);
   const auto duration = rclcpp::Duration(0, 0);
 
-  // Phase 1: normal activation cycle — read clears first_update, write sends command
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface);
+  // Phase 1: normal activation cycle — read clears first_update, write sends
+  // command
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
   default_diana_hardware_interface.read(time, duration);
   default_diana_hardware_interface.write(time, duration);
 
@@ -1015,8 +1447,10 @@ TEST_F(DianaHardwareInterfaceTest,
   default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State());
 
   // Re-claim the position interface
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface);
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
 
   // Write before read should NOT call writeOnce (first_update must guard it)
   EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions)).Times(0);
@@ -1025,79 +1459,98 @@ TEST_F(DianaHardwareInterfaceTest,
   testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
 
   // After read, write should call writeOnce with current joint positions
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(robot_state));
   EXPECT_CALL(*default_mock_robot, writeOnce(expected_positions)).Times(1);
   default_diana_hardware_interface.read(time, duration);
   ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
             hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenOnActivateCalled_whenPositionModeStarted_expectWriteBlocksUntilReadProvidesState) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenOnActivateCalled_whenPositionModeStarted_expectWriteBlocksUntilReadProvidesState) {
   franka::RobotState robot_state;
   robot_state.q = std::array<double, 7>{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7};
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
   EXPECT_CALL(*default_mock_robot, stopRobot()).Times(testing::AnyNumber());
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillRepeatedly(testing::Return(robot_state));
-  EXPECT_CALL(*default_mock_robot, getModel()).WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
   EXPECT_CALL(*default_mock_robot, initializeJointPositionInterface());
 
-  // on_activate internally calls read() — this must NOT clear needs_initial_command_
-  ASSERT_EQ(default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
-            CallbackReturn::SUCCESS);
+  // on_activate internally calls read() — this must NOT clear
+  // needs_initial_command_
+  ASSERT_EQ(
+      default_diana_hardware_interface.on_activate(rclcpp_lifecycle::State()),
+      CallbackReturn::SUCCESS);
 
   std::vector<std::string> start_interface;
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    start_interface.push_back(k_robot_type + "_" + k_joint_name + std::to_string(i + 1) + "/" +
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
                               k_position_controller);
   }
   std::vector<std::string> stop_interface = {};
 
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface);
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
 
   const auto time = rclcpp::Time(0, 0);
   const auto duration = rclcpp::Duration(0, 0);
 
-  // Write immediately after mode switch without read — must NOT send stale commands
+  // Write immediately after mode switch without read — must NOT send stale
+  // commands
   EXPECT_CALL(*default_mock_robot,
-              writeOnce(std::vector<double>{robot_state.q.begin(), robot_state.q.end()}))
+              writeOnce(std::vector<double>{robot_state.q.begin(),
+                                            robot_state.q.end()}))
       .Times(0);
   ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
             hardware_interface::return_type::OK);
   testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
 
   // After read provides current state, write should send it
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillOnce(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillOnce(testing::Return(robot_state));
   EXPECT_CALL(*default_mock_robot,
-              writeOnce(std::vector<double>{robot_state.q.begin(), robot_state.q.end()}))
+              writeOnce(std::vector<double>{robot_state.q.begin(),
+                                            robot_state.q.end()}))
       .Times(1);
   default_diana_hardware_interface.read(time, duration);
   ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
             hardware_interface::return_type::OK);
 }
 
-TEST_F(DianaHardwareInterfaceTest,
-       givenEffortModeActive_whenModeSwitchToNone_writeCallDuringStopRobotDoesNotThrow) {
+TEST_F(
+    DianaHardwareInterfaceTest,
+    givenEffortModeActive_whenModeSwitchToNone_writeCallDuringStopRobotDoesNotThrow) {
   // Regression test: perform_command_mode_switch must set active_mode_ to None
-  // *before* calling stopRobot(), so that a concurrent write() from the RT thread
-  // does not call writeOnce() on a stopped robot (which throws "Control hasn't been started").
+  // *before* calling stopRobot(), so that a concurrent write() from the RT
+  // thread does not call writeOnce() on a stopped robot (which throws "Control
+  // hasn't been started").
   //
-  // We simulate the race by having the stopRobot mock invoke write() — this is what the
-  // RT loop would do while the non-RT perform_command_mode_switch is executing.
+  // We simulate the race by having the stopRobot mock invoke write() — this is
+  // what the RT loop would do while the non-RT perform_command_mode_switch is
+  // executing.
   franka::RobotState robot_state;
   MockModel mock_model;
-  MockModel* model_address = &mock_model;
+  MockModel *model_address = &mock_model;
 
-  EXPECT_CALL(*default_mock_robot, getModel()).WillRepeatedly(testing::Return(model_address));
-  EXPECT_CALL(*default_mock_robot, readOnce()).WillRepeatedly(testing::Return(robot_state));
+  EXPECT_CALL(*default_mock_robot, getModel())
+      .WillRepeatedly(testing::Return(model_address));
+  EXPECT_CALL(*default_mock_robot, readOnce())
+      .WillRepeatedly(testing::Return(robot_state));
   EXPECT_CALL(*default_mock_robot, initializeTorqueInterface());
 
   std::vector<std::string> start_interface;
   for (size_t i = 0; i < default_hardware_info.joints.size(); i++) {
-    start_interface.push_back(k_robot_type + "_" + k_joint_name + std::to_string(i + 1) + "/" +
+    start_interface.push_back(k_robot_type + "_" + k_joint_name +
+                              std::to_string(i + 1) + "/" +
                               k_effort_controller);
   }
   std::vector<std::string> stop_interface = {};
@@ -1106,34 +1559,41 @@ TEST_F(DianaHardwareInterfaceTest,
   const auto duration = rclcpp::Duration(0, 0);
 
   // Activate effort mode
-  default_diana_hardware_interface.prepare_command_mode_switch(start_interface, stop_interface);
-  default_diana_hardware_interface.perform_command_mode_switch(start_interface, stop_interface);
+  default_diana_hardware_interface.prepare_command_mode_switch(start_interface,
+                                                               stop_interface);
+  default_diana_hardware_interface.perform_command_mode_switch(start_interface,
+                                                               stop_interface);
 
   // Verify write works normally
-  EXPECT_CALL(*default_mock_robot, writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0})).Times(1);
+  EXPECT_CALL(*default_mock_robot,
+              writeOnce(std::vector<double>{0, 0, 0, 0, 0, 0, 0}))
+      .Times(1);
   ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
             hardware_interface::return_type::OK);
   testing::Mock::VerifyAndClearExpectations(default_mock_robot.get());
 
-  // Now switch to None (deactivate). When stopRobot() is called, simulate the RT thread
-  // calling write(). After stopRobot, writeOnce must NOT be called — if it is, the real
-  // robot would throw "Control hasn't been started".
+  // Now switch to None (deactivate). When stopRobot() is called, simulate the
+  // RT thread calling write(). After stopRobot, writeOnce must NOT be called —
+  // if it is, the real robot would throw "Control hasn't been started".
   std::thread rt_thread;
-  EXPECT_CALL(*default_mock_robot, stopRobot()).WillOnce(testing::InvokeWithoutArgs([&]() {
-    // Simulate RT thread calling write() concurrently after stopRobot nulls active_control_.
-    // writeOnce must not be called — if active_mode_ wasn't reset, it would be.
-    EXPECT_CALL(*default_mock_robot, writeOnce(testing::_)).Times(0);
-    rt_thread = std::thread([&]() {
-      ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
-                hardware_interface::return_type::OK);
-    });
-  }));
+  EXPECT_CALL(*default_mock_robot, stopRobot())
+      .WillOnce(testing::InvokeWithoutArgs([&]() {
+        // Simulate RT thread calling write() concurrently after stopRobot nulls
+        // active_control_. writeOnce must not be called — if active_mode_
+        // wasn't reset, it would be.
+        EXPECT_CALL(*default_mock_robot, writeOnce(testing::_)).Times(0);
+        rt_thread = std::thread([&]() {
+          ASSERT_EQ(default_diana_hardware_interface.write(time, duration),
+                    hardware_interface::return_type::OK);
+        });
+      }));
 
   // Perform the mode switch: effort → none
-  default_diana_hardware_interface.prepare_command_mode_switch(stop_interface, start_interface);
-  ASSERT_EQ(
-      default_diana_hardware_interface.perform_command_mode_switch(stop_interface, start_interface),
-      hardware_interface::return_type::OK);
+  default_diana_hardware_interface.prepare_command_mode_switch(stop_interface,
+                                                               start_interface);
+  ASSERT_EQ(default_diana_hardware_interface.perform_command_mode_switch(
+                stop_interface, start_interface),
+            hardware_interface::return_type::OK);
 
   // Wait for the RT thread to finish
   if (rt_thread.joinable()) {
@@ -1141,7 +1601,7 @@ TEST_F(DianaHardwareInterfaceTest,
   }
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   testing::InitGoogleTest(&argc, argv);
   rclcpp::init(0, nullptr);
   const auto ret = RUN_ALL_TESTS();
@@ -1151,8 +1611,7 @@ int main(int argc, char** argv) {
   return ret;
 }
 
-INSTANTIATE_TEST_SUITE_P(DianaHardwareTests,
-                         DianaHardwareInterfaceTest,
+INSTANTIATE_TEST_SUITE_P(DianaHardwareTests, DianaHardwareInterfaceTest,
                          ::testing::Values(k_velocity_controller,
                                            k_effort_controller,
                                            k_position_controller));

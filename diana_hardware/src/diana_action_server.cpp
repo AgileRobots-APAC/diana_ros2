@@ -15,31 +15,57 @@
 
 #include "diana_hardware/diana_action_server.hpp"
 
+namespace {
+/// Convert a hardware prefix like "left_" to a ROS 2 namespace like "left".
+std::string prefixToNamespace(const std::string &prefix) {
+  if (prefix.empty()) {
+    return "";
+  }
+  // Strip trailing underscore if present
+  if (prefix.back() == '_') {
+    return prefix.substr(0, prefix.size() - 1);
+  }
+  return prefix;
+}
+} // namespace
+
 namespace diana_hardware {
 
-ActionServer::ActionServer(const rclcpp::NodeOptions& options, std::shared_ptr<Robot> robot)
-    : rclcpp::Node("action_server", options), robot_(robot) {
-  error_recovery_action_server_ = rclcpp_action::create_server<diana_msgs::action::ErrorRecovery>(
-      this, "~/error_recovery",
-      [](auto /*uuid*/, auto /*goal*/) { return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE; },
-      [](const auto& /*goal_handle*/) { return rclcpp_action::CancelResponse::ACCEPT; },
-      [this](const auto& goal_handle) { errorRecoveryAction(goal_handle); });
+ActionServer::ActionServer(const rclcpp::NodeOptions &options,
+                           std::shared_ptr<Robot> robot,
+                           const std::string &robot_prefix)
+    : rclcpp::Node("action_server", prefixToNamespace(robot_prefix), options),
+      robot_(robot) {
+  error_recovery_action_server_ =
+      rclcpp_action::create_server<diana_msgs::action::ErrorRecovery>(
+          this, "~/error_recovery",
+          [](auto /*uuid*/, auto /*goal*/) {
+            return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+          },
+          [](const auto & /*goal_handle*/) {
+            return rclcpp_action::CancelResponse::ACCEPT;
+          },
+          [this](const auto &goal_handle) {
+            errorRecoveryAction(goal_handle);
+          });
 
   RCLCPP_INFO(get_logger(), "Action server started");
 }
 
 auto ActionServer::errorRecoveryAction(
-    const std::shared_ptr<rclcpp_action::ServerGoalHandle<diana_msgs::action::ErrorRecovery>>&
-        goal_handle) -> void {
+    const std::shared_ptr<
+        rclcpp_action::ServerGoalHandle<diana_msgs::action::ErrorRecovery>>
+        &goal_handle) -> void {
   auto result = std::make_shared<diana_msgs::action::ErrorRecovery::Result>();
   try {
     robot_->automaticErrorRecovery();
     goal_handle->succeed(result);
     RCLCPP_INFO(this->get_logger(), "Automatic recovery succeeded");
-  } catch (const franka::Exception& e) {
-    RCLCPP_ERROR(this->get_logger(), "Exception during automatic error recovery: %s", e.what());
+  } catch (const franka::Exception &e) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Exception during automatic error recovery: %s", e.what());
     goal_handle->abort(result);
   }
 }
 
-}  // namespace diana_hardware
+} // namespace diana_hardware

@@ -4,7 +4,7 @@
     type="diana_gazebo_hardware::DianaGazeboHardwareInterface"
     base_class_type="gz_ros2_control::GazeboSimSystemInterface">
     <description>
-      Gazebo ros2_control hardware component that adds model-based gravity compensation for effort-controlled Diana joints and exports the robot model, full diana::RobotState, and tcp force/torque (external wrench) interfaces in simulation.
+      Gazebo ros2_control hardware component that adds model-based gravity compensation for effort-controlled Diana joints and exports the robot model, full franka::RobotState, and tcp force/torque (external wrench) interfaces in simulation.
     </description>
   </class>
 </library>

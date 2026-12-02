@@ -149,9 +149,8 @@ def run_move_to_start_and_switch_to_target_controller(
     """
     Run move_to_start_example_controller and wait for it to complete.
 
-    This function waits until the target controller is configured (inactive),
-    then loads, configures, and activates the move_to_start controller and
-    waits for it to complete by checking the process_finished parameter.
+    This function loads, configures, and activates the move_to_start controller,
+    then waits for it to complete by checking the process_finished parameter.
     If the parameter service is not available, it falls back to waiting for
     a fixed duration. After completion, it performs an atomic switch to the
     target controller.
@@ -185,37 +184,21 @@ def run_move_to_start_and_switch_to_target_controller(
         if not client.wait_for_services():
             return False
 
-        # Step 1: Wait for target controller to be ready (inactive state)
-        # The launch file spawns it with --inactive, so it should be in 'inactive' state
-        logger.info(
-            f'Waiting for {target_controller} to be ready (inactive state)...'
-        )
-        if not client.wait_for_controller_state(
-            target_controller,
-            ['inactive', 'configured'],
-            timeout_sec=wait_duration_sec,
-        ):
-            logger.error(
-                f'{target_controller} is not ready for activation. '
-                f'Make sure it was spawned with --inactive flag.'
-            )
-            return False
-
-        # Step 2: Load the controller
+        # Step 1: Load the controller
         if not client.load_controller(MOVE_TO_START_CONTROLLER):
             return False
 
-        # Step 3: Configure the controller
+        # Step 2: Configure the controller
         if not client.configure_controller(MOVE_TO_START_CONTROLLER):
             client.unload_controller(MOVE_TO_START_CONTROLLER)
             return False
 
-        # Step 4: Activate the controller
+        # Step 3: Activate the controller
         if not client.switch_controllers(activate=[MOVE_TO_START_CONTROLLER]):
             client.unload_controller(MOVE_TO_START_CONTROLLER)
             return False
 
-        # Step 5: Wait for move_to_start to complete by checking process_finished parameter
+        # Step 4: Wait for move_to_start to complete by checking process_finished parameter
         logger.info(
             f'Waiting for {MOVE_TO_START_CONTROLLER} to complete '
             f'(checking process_finished parameter, max {wait_duration_sec}s)...'
@@ -298,6 +281,22 @@ def run_move_to_start_and_switch_to_target_controller(
                     f'{MOVE_TO_START_CONTROLLER} wait duration completed after {elapsed:.1f}s '
                     f'(parameter service unavailable, used timeout)'
                 )
+
+        # Step 5: Wait for target controller to be ready (inactive state)
+        # The launch file spawns it with --inactive, so it should be in 'inactive' state
+        logger.info(
+            f'Waiting for {target_controller} to be ready (inactive state)...'
+        )
+        if not client.wait_for_controller_state(
+            target_controller,
+            ['inactive', 'configured'],
+            timeout_sec=wait_duration_sec,
+        ):
+            logger.error(
+                f'{target_controller} is not ready for activation. '
+                f'Make sure it was spawned with --inactive flag.'
+            )
+            return False
 
         # Step 6: Atomic switch from move_to_start to target controller
         logger.info(

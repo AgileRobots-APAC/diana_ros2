@@ -15,13 +15,12 @@
 
 #pragma once
 
-#include <diana_msgs/msg/detail/diana_robot_state__struct.hpp>
 #include "franka/robot_state.h"
 
 #include "diana_msgs/msg/collision_indicators.hpp"
-#include "diana_msgs/msg/diana_robot_state.hpp"
 #include "diana_msgs/msg/elbow.hpp"
 #include "diana_msgs/msg/errors.hpp"
+#include "diana_msgs/msg/diana_robot_state.hpp"
 
 #include "builtin_interfaces/msg/time.hpp"
 
@@ -60,6 +59,18 @@ auto toTwist(const std::array<double, 6>& input_twist) -> geometry_msgs::msg::Tw
  * @return geometry_msgs::msg::Accel The translated acceleration
  */
 auto toAccel(const std::array<double, 6>& input_accel) -> geometry_msgs::msg::Accel;
+
+/**
+ * @param input_vector The 3D acceleration vector which should be translated
+ * @return geometry_msgs::msg::Vector3 The translated vector
+ */
+template<typename T>
+auto toVector3(const std::array<T, 3>& input_vector) -> geometry_msgs::msg::Vector3 {
+  return geometry_msgs::build<geometry_msgs::msg::Vector3>()
+      .x(static_cast<double>(input_vector[0]))
+      .y(static_cast<double>(input_vector[1]))
+      .z(static_cast<double>(input_vector[2]));
+}
 
 /**
  * @param input_pose The pose which should be translated

@@ -52,8 +52,9 @@ class GravityCompensationModelTest : public ::testing::Test {
   // A single pendulum rotating about the x-axis. The link centre of mass sits at
   // (0, 0, -length) in the link frame, i.e. hanging straight down at angle = 0, so
   // the analytic gravity torque is mass * g * length * sin(angle).
-  static auto buildPendulumUrdf(const std::string& joint_type, double mass, double length)
-      -> std::string {
+  static auto buildPendulumUrdf(const std::string& joint_type,
+                                double mass,
+                                double length) -> std::string {
     return R"(<?xml version="1.0"?>
 <robot name="pendulum">
   <link name="base_link"/>

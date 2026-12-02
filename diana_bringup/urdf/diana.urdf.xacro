@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bringup entry point for single-arm robots (diana3, diana7, diana7g2 variants).
+
+  Composes the diana_description base robot with ros2_control hardware interface.
+  Used by diana_bringup launch files and MoveIt config.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="$(arg robot_type)">
+
+  <!-- robot_type must be declared before include (used in filename resolution) -->
+  <xacro:arg name="robot_type" default="diana7"/>
+
+  <!-- Base robot (geometry, links, joints — declares all description args) -->
+  <xacro:include filename="$(find diana_description)/robots/$(arg robot_type)/$(arg robot_type).urdf.xacro"/>
+  <!-- ros2_control hardware interface macro -->
+  <xacro:include filename="$(find diana_hardware)/ros2_control/diana_arm.ros2_control.xacro"/>
+  <!-- Real/mock hardware-plugin blocks (owned by diana_hardware) -->
+  <xacro:include filename="$(find diana_hardware)/ros2_control/diana_arm_hardware_plugins.xacro"/>
+
+  <!-- ros2_control-specific arguments (not declared by description) -->
+  <xacro:arg name="robot_ip" default=""/>
+  <xacro:arg name="use_fake_hardware" default="false"/>
+  <xacro:arg name="fake_sensor_commands" default="false"/>
+  <xacro:arg name="is_async" default="false"/>
+  <xacro:arg name="thread_priority" default="98"/>
+
+  <!-- ros2_control hardware interface -->
+  <xacro:diana_arm_ros2_control
+      robot_type="$(arg robot_type)"
+      include_effort_command="true"
+      include_finger_joint="false"
+      arm_prefix="${modified_prefix}"
+      is_async="$(arg is_async)"
+      thread_priority="$(arg thread_priority)">
+    <hardware_plugin>
+      <!-- Real-vs-mock selection stays at the bringup entry level. -->
+      <xacro:if value="$(arg use_fake_hardware)">
+        <xacro:diana_mock_hardware_plugin fake_sensor_commands="$(arg fake_sensor_commands)"/>
+      </xacro:if>
+      <xacro:unless value="$(arg use_fake_hardware)">
+        <xacro:diana_real_hardware_plugin robot_ip="$(arg robot_ip)" arm_prefix="${modified_prefix}"/>
+      </xacro:unless>
+    </hardware_plugin>
+  </xacro:diana_arm_ros2_control>
+
+</robot>

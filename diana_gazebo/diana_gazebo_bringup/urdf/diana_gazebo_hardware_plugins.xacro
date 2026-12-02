@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo hardware-plugin block and gz_ros2_control system element for the single-arm
+  ros2_control interface, owned by diana_gazebo_bringup.
+
+  diana_gazebo_hardware_plugin emits only the <plugin> element (injected into the
+  diana_arm_ros2_control macro via its **hardware_plugin block param).
+  diana_gazebo_ros2_control_system emits the trailing <gazebo> system element, placed as a
+  sibling of <ros2_control> by the gazebo entry-point URDF. This keeps all gz_ros2_control /
+  Gazebo-specific plugin declarations inside diana_gazebo_bringup.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    Gazebo system plugin. The default gz_ros2_control system handles position/velocity;
+    when gazebo_effort is set, the diana_gazebo_hardware gravity-compensation system is used
+    so effort-controlled joints are gravity-compensated in simulation.
+  -->
+  <xacro:macro name="diana_gazebo_hardware_plugin" params="gazebo_effort:=false">
+    <xacro:if value="${gazebo_effort}">
+      <plugin>diana_gazebo_hardware/DianaGazeboHardwareInterface</plugin>
+    </xacro:if>
+    <xacro:unless value="${gazebo_effort}">
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </xacro:unless>
+  </xacro:macro>
+
+  <!-- gz_ros2_control system element wiring the controller config into the simulation. -->
+  <xacro:macro name="diana_gazebo_ros2_control_system"
+               params="controller_config:=controllers.yaml">
+    <gazebo>
+      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(find diana_gazebo_bringup)/config/${controller_config}</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+</robot>

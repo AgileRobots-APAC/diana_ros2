@@ -44,14 +44,14 @@ class TestableSemanticComponentInterface
                                               size_t state_interface_size,
                                               size_t command_interface_size)
       : diana_semantic_components::DianaSemanticComponentInterface(name,
-                                                                   state_interface_size,
-                                                                   command_interface_size) {}
+                                                                     state_interface_size,
+                                                                     command_interface_size) {}
   // Use custom interface names
   explicit TestableSemanticComponentInterface(size_t state_interface_size,
                                               size_t command_interface_size)
       : diana_semantic_components::DianaSemanticComponentInterface("TestDianaSemanticComponent",
-                                                                   state_interface_size,
-                                                                   command_interface_size) {
+                                                                     state_interface_size,
+                                                                     command_interface_size) {
     // generate the interface_names_
     for (auto i = 0u; i < state_interface_size; ++i) {
       state_interface_names_.emplace_back(std::string("TestDianaSemanticComponent") + "/i" +

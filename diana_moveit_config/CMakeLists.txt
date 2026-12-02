@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.22)
 
 # Suppress CMP0002 warning
 option(CHECK_TIDY "Enable clang-tidy checks" OFF)
@@ -13,6 +13,14 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+install(PROGRAMS
+  scripts/wait_for_gazebo_planning_scene.py
+  scripts/wait_for_gazebo_duo_planning_scene.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+option(ENABLE_GAZEBO_TESTS "Enable headless Gazebo integration tests" OFF)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   find_package(launch_testing_ament_cmake REQUIRED)
@@ -25,11 +33,43 @@ if(BUILD_TESTING)
   function(add_ros_isolated_launch_test path)
     set(RUNNER "${ament_cmake_ros_DIR}/run_test_isolated.py")
     add_launch_test("${path}" RUNNER "${RUNNER}" ${ARGN})
+
+    set_tests_properties(moveit_${case}_${model} PROPERTIES
+      ENVIRONMENT_MODIFICATION
+        "ROS_DOMAIN_ID=unset:;DISABLE_ROS_ISOLATION=unset:"
+    )
   endfunction()
 
-  find_package(ament_cmake_pytest REQUIRED)
-  add_ros_isolated_launch_test(test/test_diana3_moveit_planning_smoke.py TIMEOUT 120)
-  add_ros_isolated_launch_test(test/test_diana7g2_moveit_planning_smoke.py TIMEOUT 120)
+  if(ENABLE_GAZEBO_TESTS)
+    find_package(diana_gazebo_bringup REQUIRED)
+    get_filename_component(GAZEBO_TEST_RUNNER
+      "${diana_gazebo_bringup_DIR}/../test/run_gazebo_test_isolated.py" ABSOLUTE)
+    if(NOT EXISTS "${GAZEBO_TEST_RUNNER}")
+      message(FATAL_ERROR "Missing Gazebo integration test runner: ${GAZEBO_TEST_RUNNER}")
+    endif()
+  endif()
+
+  foreach(model IN ITEMS diana3 diana7 diana7g2)
+    foreach(case IN ITEMS arm_fake duo_fake)
+      add_ros_isolated_launch_test(test/test_moveit_integration.py
+        TARGET moveit_${case}_${model} TIMEOUT 300
+        ARGS test_model:=${model} test_case:=${case})
+    endforeach()
+    if(ENABLE_GAZEBO_TESTS)
+      foreach(case IN ITEMS arm_gazebo duo_gazebo)
+        set(target moveit_${case}_${model})
+        add_launch_test(test/test_moveit_integration.py
+          RUNNER "${GAZEBO_TEST_RUNNER}"
+          TARGET ${target} TIMEOUT 480
+          ARGS test_model:=${model} test_case:=${case})
+        set_tests_properties(${target} PROPERTIES
+          RUN_SERIAL TRUE
+          ENVIRONMENT_MODIFICATION
+            "ROS_DOMAIN_ID=unset:;DISABLE_ROS_ISOLATION=unset:"
+        )
+      endforeach()
+    endif()
+  endforeach()
 endif()
 
 ament_package()

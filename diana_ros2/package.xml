@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>diana_ros2</name>
-  <version>2.5.0</version>
+  <version>3.5.3</version>
   <description>Meta package of diana_ros2</description>
   <maintainer email="service.apac@agile-robots.com">Agile Robots SE</maintainer>
   <license>Apache 2.0</license>
@@ -20,6 +20,9 @@
   <depend>diana_msgs</depend>
   <depend>libfranka</depend>
 
+  <exec_depend>diana_robot_state_broadcaster</exec_depend>
+  <exec_depend>diana_semantic_components</exec_depend>
+  <exec_depend>diana_selfcollision</exec_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 

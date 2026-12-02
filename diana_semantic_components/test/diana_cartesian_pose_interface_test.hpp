@@ -24,7 +24,8 @@
 #include "diana_semantic_components/diana_cartesian_pose_interface.hpp"
 #include "gmock/gmock.h"
 
-class DianaCartesianPoseTestFriend : public diana_semantic_components::DianaCartesianPoseInterface {
+class DianaCartesianPoseTestFriend
+    : public diana_semantic_components::DianaCartesianPoseInterface {
  public:
   explicit DianaCartesianPoseTestFriend(const bool elbow_activate)
       : diana_semantic_components::DianaCartesianPoseInterface(elbow_activate) {}

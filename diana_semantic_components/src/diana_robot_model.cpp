@@ -17,15 +17,18 @@
 
 #include <cstring>
 #include <iostream>
+
 #include "rclcpp/logging.hpp"
 namespace {
 
-// Example implementation of bit_cast: https://en.cppreference.com/w/cpp/numeric/bit_cast
+// Example implementation of bit_cast:
+// https://en.cppreference.com/w/cpp/numeric/bit_cast
 template <class To, class From>
-std::enable_if_t<sizeof(To) == sizeof(From) && std::is_trivially_copyable<From>::value &&
+std::enable_if_t<sizeof(To) == sizeof(From) &&
+                     std::is_trivially_copyable<From>::value &&
                      std::is_trivially_copyable<To>::value,
                  To>
-bit_cast(const From& src) noexcept {
+bit_cast(const From &src) noexcept {
   static_assert(std::is_trivially_constructible<To>::value,
                 "This implementation additionally requires "
                 "destination type to be trivially constructible");
@@ -35,12 +38,12 @@ bit_cast(const From& src) noexcept {
   return dst;
 }
 
-}  // namespace
+} // namespace
 
 namespace diana_semantic_components {
 
-DianaRobotModel::DianaRobotModel(const std::string& diana_model_interface_name,
-                                 const std::string& diana_state_interface_name)
+DianaRobotModel::DianaRobotModel(const std::string &diana_model_interface_name,
+                                 const std::string &diana_state_interface_name)
     : SemanticComponentInterface(diana_model_interface_name, 2) {
   diana_model_interface_name_ = diana_model_interface_name;
   diana_state_interface_name_ = diana_state_interface_name;
@@ -48,27 +51,108 @@ DianaRobotModel::DianaRobotModel(const std::string& diana_model_interface_name,
   interface_names_.emplace_back(diana_state_interface_name);
 }
 
-void DianaRobotModel::initialize() {
-  auto diana_state_interface =
-      std::find_if(state_interfaces_.begin(), state_interfaces_.end(), [&](const auto& interface) {
+auto DianaRobotModel::initialize() -> void {
+  auto diana_state_interface = std::find_if(
+      state_interfaces_.begin(), state_interfaces_.end(),
+      [&](const auto &interface) {
         return interface.get().get_name() == diana_state_interface_name_;
       });
 
-  auto diana_model_interface =
-      std::find_if(state_interfaces_.begin(), state_interfaces_.end(), [&](const auto& interface) {
+  auto diana_model_interface = std::find_if(
+      state_interfaces_.begin(), state_interfaces_.end(),
+      [&](const auto &interface) {
         return interface.get().get_name() == diana_model_interface_name_;
       });
 
   if (diana_state_interface != state_interfaces_.end() &&
       diana_model_interface != state_interfaces_.end()) {
-    robot_model_ = bit_cast<diana_hardware::Model*>((*diana_model_interface).get().get_value());
-    robot_state_ = bit_cast<franka::RobotState*>((*diana_state_interface).get().get_value());
+    robot_model_ = bit_cast<diana_hardware::Model *>(
+        (*diana_model_interface).get().get_optional().value());
+    robot_state_box_ =
+        bit_cast<realtime_tools::RealtimeThreadSafeBox<franka::RobotState> *>(
+            (*diana_state_interface).get().get_optional().value());
   } else {
     RCLCPP_ERROR(rclcpp::get_logger("diana_model_semantic_component"),
-                 "Diana interface does not exist! Did you assign the loaned state in the "
+                 "Diana interface does not exist! Did you assign the loaned "
+                 "state in the "
                  "controller?");
     throw std::runtime_error("Diana state interfaces does not exist");
   }
   initialized_ = true;
 }
-}  // namespace diana_semantic_components
+
+auto DianaRobotModel::getMassMatrix() -> std::array<double, 49> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->mass(getCachedRobotState());
+}
+
+auto DianaRobotModel::getCoriolisForceVector() -> std::array<double, 7> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->coriolis(getCachedRobotState());
+}
+
+auto DianaRobotModel::getGravityForceVector() -> std::array<double, 7> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->gravity(getCachedRobotState());
+}
+
+auto DianaRobotModel::getPoseMatrix(const franka::Frame &frame)
+    -> std::array<double, 16> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->pose(frame, getCachedRobotState());
+}
+
+auto DianaRobotModel::getBodyJacobian(const franka::Frame &frame)
+    -> std::array<double, 42> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->bodyJacobian(frame, getCachedRobotState());
+}
+
+auto DianaRobotModel::getZeroJacobian(const franka::Frame &frame)
+    -> std::array<double, 42> {
+  if (!initialized_) {
+    initialize();
+  }
+  return robot_model_->zeroJacobian(frame, getCachedRobotState());
+}
+
+auto DianaRobotModel::refreshRobotState() -> void {
+  if (!initialized_) {
+    initialize();
+  }
+  // First sample must be real: a failed try_get() would leave the
+  // default-constructed (all-zero) cache, and mass/gravity/Jacobians would be
+  // evaluated at q = 0.
+  if (!cached_state_valid_) {
+    cached_robot_state_ = robot_state_box_->get();
+    cached_state_valid_ = true;
+    last_refresh_time_ = std::chrono::steady_clock::now();
+    return;
+  }
+  // Best-effort under mutex: if the hardware holds the box for set, keep the
+  // previous cache.
+  if (const auto state = robot_state_box_->try_get()) {
+    cached_robot_state_ = *state;
+    last_refresh_time_ = std::chrono::steady_clock::now();
+  }
+}
+
+auto DianaRobotModel::getCachedRobotState() -> const franka::RobotState & {
+  auto now = std::chrono::steady_clock::now();
+  if (now - last_refresh_time_ > kCacheMaxAge) {
+    refreshRobotState();
+  }
+  return cached_robot_state_;
+}
+
+} // namespace diana_semantic_components

@@ -1,5 +1,5 @@
-# Copyright (c) 2026 Franka Robotics GmbH
-# Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+#  Copyright (c) 2026 Franka Robotics GmbH
+#  Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.

@@ -15,47 +15,49 @@ option(CHECK_TIDY "Adds clang-tidy tests" OFF)
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-find_package(ament_index_cpp REQUIRED)
 find_package(controller_interface REQUIRED)
 find_package(diana_msgs REQUIRED)
 find_package(diana_semantic_components REQUIRED)
 find_package(hardware_interface REQUIRED)
-find_package(moveit_core REQUIRED)
 find_package(moveit_msgs REQUIRED)
-find_package(pinocchio REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
-find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
+find_package(realtime_tools REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(Eigen3 REQUIRED)
-
-add_compile_definitions(EIGEN_MPL2_ONLY)
+find_package(tinyxml2 REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 
 add_library(
         ${PROJECT_NAME}
         SHARED
-        src/gravity_compensation_example_controller.cpp
-        src/cartesian_elbow_example_controller.cpp
-        src/elbow_example_controller.cpp
-        src/joint_position_example_controller.cpp
-        src/joint_velocity_example_controller.cpp
-        src/model_example_controller.cpp
+        src/diana/cartesian_elbow_example_controller.cpp
+        src/diana/cartesian_orientation_example_controller.cpp
+        src/diana/cartesian_pose_example_controller.cpp
+        src/diana/cartesian_velocity_example_controller.cpp
+        src/diana/elbow_example_controller.cpp
+        src/diana/gravity_compensation_example_controller.cpp
+        src/diana/joint_impedance_example_controller.cpp
+        src/diana/joint_impedance_with_ik_example_controller.cpp
+        src/diana/joint_position_example_controller.cpp
+        src/diana/joint_velocity_example_controller.cpp
+        src/diana/model_example_controller.cpp
+        src/diana/cartesian_impedance_example_controller.cpp
+        src/diana/move_to_start_example_controller.cpp
+        src/diana_duo/diana_duo_joint_impedance_example_controller.cpp
         src/motion_generator.cpp
-        src/cartesian_orientation_example_controller.cpp
-        src/cartesian_pose_example_controller.cpp
-        src/cartesian_velocity_example_controller.cpp
-        src/joint_impedance_example_controller.cpp
-        src/joint_impedance_with_ik_example_controller.cpp
-        src/move_to_start_example_controller.cpp
 )
 
 target_include_directories( ${PROJECT_NAME}
     PUBLIC
         include
-        ${EIGEN3_INCLUDE_DIRS}
 )
 
+
+target_link_libraries(${PROJECT_NAME} Eigen3::Eigen tinyxml2::tinyxml2)
 
 ament_target_dependencies(
         ${PROJECT_NAME}
@@ -63,12 +65,14 @@ ament_target_dependencies(
         diana_msgs
         diana_semantic_components
         hardware_interface
-        moveit_core
+        geometry_msgs
+        sensor_msgs
+        std_msgs
         moveit_msgs
-        pinocchio
         pluginlib
         rclcpp
         rclcpp_lifecycle
+        realtime_tools
         std_srvs
 )
 
@@ -98,6 +102,7 @@ if(BUILD_TESTING)
     find_package(ament_cmake_xmllint REQUIRED)
     find_package(ament_cmake_gmock REQUIRED)
     find_package(controller_manager REQUIRED)
+    find_package(diana_hardware REQUIRED)
     find_package(ros2_control_test_assets REQUIRED)
 
     set(CPP_DIRECTORIES src include)
@@ -108,33 +113,52 @@ if(BUILD_TESTING)
     ament_flake8()
     ament_pep257()
     ament_xmllint()
-    # Single GTest binary that loads every example controller registered in
-    # diana_example_controllers.xml (one case each). Replaces the former
-    # per-controller pure-load tests (gravity_compensation, move_to_start).
-    ament_add_gmock(${PROJECT_NAME}_test_load_all
-        test/test_load_all_example_controllers.cpp
-    )
-    target_include_directories(${PROJECT_NAME}_test_load_all PRIVATE include)
-    ament_target_dependencies(${PROJECT_NAME}_test_load_all
+    ament_add_gmock(${PROJECT_NAME}_gravity_test test/test_gravity_compensation_example.cpp)
+    target_include_directories(${PROJECT_NAME}_gravity_test PRIVATE include)
+    target_link_libraries(${PROJECT_NAME}_gravity_test ${PROJECT_NAME})
+    ament_target_dependencies(${PROJECT_NAME}_gravity_test
         controller_manager
         ros2_control_test_assets
     )
 
-
-    ament_add_gmock(${PROJECT_NAME}_gravity_test test/test_gravity_compensation_example.cpp)
-    target_include_directories(${PROJECT_NAME}_gravity_test PRIVATE include)
-    target_link_libraries(${PROJECT_NAME}_gravity_test ${PROJECT_NAME})
-
     ament_add_gmock(${PROJECT_NAME}_move_to_start_test test/test_move_to_start_example_controller.cpp)
     target_include_directories(${PROJECT_NAME}_move_to_start_test PRIVATE include)
     target_link_libraries(${PROJECT_NAME}_move_to_start_test ${PROJECT_NAME})
+    ament_target_dependencies(${PROJECT_NAME}_move_to_start_test
+        controller_manager
+        ros2_control_test_assets
+    )
+
+    ament_add_gmock(${PROJECT_NAME}_load_all_test
+        test/test_load_all_example_controllers.cpp)
+    target_include_directories(${PROJECT_NAME}_load_all_test PRIVATE include)
+    target_link_libraries(${PROJECT_NAME}_load_all_test ${PROJECT_NAME})
+    ament_target_dependencies(${PROJECT_NAME}_load_all_test
+        controller_manager
+        ros2_control_test_assets
+    )
+
+    ament_add_gmock(${PROJECT_NAME}_cartesian_impedance_test
+        test/test_cartesian_impedance_example_controller.cpp)
+    target_link_libraries(${PROJECT_NAME}_cartesian_impedance_test ${PROJECT_NAME})
+    ament_target_dependencies(${PROJECT_NAME}_cartesian_impedance_test
+        controller_interface
+        hardware_interface
+        diana_hardware
+        rclcpp
+        rclcpp_lifecycle
+        realtime_tools
+        geometry_msgs
+        ros2_control_test_assets)
 
     if(CHECK_TIDY)
-        find_package(ament_cmake_clang_tidy REQUIRED)
-        set(ament_cmake_clang_tidy_CONFIG_FILE ../.clang-tidy)
-        ament_clang_tidy(${CMAKE_BINARY_DIR} --jobs 6)
-        set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600) # override default 300s
+            find_package(ament_cmake_clang_tidy REQUIRED)
+            set(ament_cmake_clang_tidy_CONFIG_FILE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/../.clang-tidy")
+            ament_clang_tidy(${CMAKE_BINARY_DIR} --jobs 6)
+            set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600)
     endif()
+
 endif()
 
 ament_export_include_directories(
@@ -149,6 +173,15 @@ ament_export_dependencies(
         rclcpp
         rclcpp_lifecycle
         hardware_interface
-        moveit_core
+        diana_semantic_components
+        diana_msgs
+        moveit_msgs
+        geometry_msgs
+        sensor_msgs
+        std_msgs
+        std_srvs
+        realtime_tools
+        Eigen3
+        tinyxml2
 )
 ament_package()

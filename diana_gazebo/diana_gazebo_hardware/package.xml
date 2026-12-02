@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>diana_gazebo_hardware</name>
-  <version>2.7.0</version>
+  <version>3.5.3</version>
   <description>Gazebo (gz_ros2_control) system plugin providing model-based gravity compensation and the robot model/state interfaces for Diana joints in simulation</description>
   <maintainer email="service.apac@agile-robots.com">Agile Robots SE</maintainer>
   <license>Apache 2.0</license>
@@ -12,7 +12,7 @@
   <depend>ament_index_cpp</depend>
   <depend>diana_hardware</depend>
   <depend>gz_ros2_control</depend>
-  <depend>ignition-gazebo6</depend>
+  <depend>gz_sim_vendor</depend>
   <depend>hardware_interface</depend>
   <depend>libfranka</depend>
   <depend>pinocchio</depend>

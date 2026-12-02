@@ -18,7 +18,7 @@
   </xacro:macro>
 
   <!-- Configure all 7 arm joints for a given prefix with standard initial positions -->
-  <xacro:macro name="configure_arm_joints" params="joint_prefix include_effort_command:=1">
+  <xacro:macro name="configure_arm_joints" params="joint_prefix robot_type include_effort_command:=1">
     <xacro:configure_arm_joint joint_name="${joint_prefix}_joint1" initial_position="0.0" include_effort_command="${include_effort_command}"/>
     <xacro:configure_arm_joint joint_name="${joint_prefix}_joint2" initial_position="${-pi/4}" include_effort_command="${include_effort_command}"/>
     <xacro:configure_arm_joint joint_name="${joint_prefix}_joint3" initial_position="0.0" include_effort_command="${include_effort_command}"/>
@@ -28,7 +28,7 @@
     <xacro:configure_arm_joint joint_name="${joint_prefix}_joint7" initial_position="0.0" include_effort_command="${include_effort_command}"/>
   </xacro:macro>
 
-  <!-- Configure a finger joint (position_only=1 omits velocity/effort commands) -->
+  <!-- Configure a finger joint (position_only=1: only a position command, no velocity/effort) -->
   <xacro:macro name="configure_finger_joint" params="joint_name include_effort_command:=1 position_only:=0">
     <joint name="${joint_name}">
       <command_interface name="position"/>
@@ -46,35 +46,30 @@
     </joint>
   </xacro:macro>
 
+  <!-- Emit the arm joints (and optional finger joint) for both arms of a dual-arm gazebo
+       ros2_control block. gz_ros2_control supports only joint command interfaces, so this
+       covers the full per-arm joint set. finger_position_only threads through to
+       configure_finger_joint (default 1: single position command, avoids the
+       gz_ros2_control position+velocity command interface bug). -->
+  <xacro:macro name="configure_duo_gazebo_arm_joints"
+    params="arm1_prefix arm1_type arm2_prefix arm2_type
+            include_effort_command:=1 include_finger_joint:=0
+            finger_position_only:=1">
+    <!-- Left arm joints -->
+    <xacro:configure_arm_joints joint_prefix="${arm1_prefix}_${arm1_type}" robot_type="${arm1_type}" include_effort_command="${include_effort_command}"/>
+    <xacro:if value="${include_finger_joint}">
+      <xacro:configure_finger_joint joint_name="${arm1_prefix}_${arm1_type}_finger_joint1" include_effort_command="${include_effort_command}" position_only="${finger_position_only}"/>
+    </xacro:if>
+    <!-- Right arm joints -->
+    <xacro:configure_arm_joints joint_prefix="${arm2_prefix}_${arm2_type}" robot_type="${arm2_type}" include_effort_command="${include_effort_command}"/>
+    <xacro:if value="${include_finger_joint}">
+      <xacro:configure_finger_joint joint_name="${arm2_prefix}_${arm2_type}_finger_joint1" include_effort_command="${include_effort_command}" position_only="${finger_position_only}"/>
+    </xacro:if>
+  </xacro:macro>
+
   <!-- A state-only joint: position + velocity state interfaces, no command interfaces -->
   <xacro:macro name="passive_joint" params="joint_name">
     <joint name="${joint_name}">
-      <state_interface name="position">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-  </xacro:macro>
-
-  <!-- Configure a steering joint: position command, position + velocity state -->
-  <xacro:macro name="configure_steering_joint" params="joint_name">
-    <joint name="${joint_name}">
-      <command_interface name="position"/>
-      <state_interface name="position">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-  </xacro:macro>
-
-  <!-- Configure a driving joint: velocity command, position + velocity state -->
-  <xacro:macro name="configure_driving_joint" params="joint_name">
-    <joint name="${joint_name}">
-      <command_interface name="velocity"/>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
       </state_interface>
@@ -102,14 +97,6 @@
     <xacro:general_purpose_io prefix="${prefix}wz" command_interface="cartesian_velocity" index="5"/>
   </xacro:macro>
 
-  <!-- Configure the 4 TMR drive joints (2 steering + 2 driving) -->
-  <xacro:macro name="configure_mobile_drive_joints" params="mobile_robot_type">
-    <xacro:configure_steering_joint joint_name="${mobile_robot_type}_joint_0"/>
-    <xacro:configure_driving_joint joint_name="${mobile_robot_type}_joint_1"/>
-    <xacro:configure_steering_joint joint_name="${mobile_robot_type}_joint_2"/>
-    <xacro:configure_driving_joint joint_name="${mobile_robot_type}_joint_3"/>
-  </xacro:macro>
-
   <!-- Recursive loop for cartesian_pose_command (16 entries) -->
   <xacro:macro name="cartesian_pose_loop" params="arm_prefix i">
     <xacro:unless value="${i == 16}">
@@ -121,14 +108,14 @@
   <!-- Complete per-arm interface set: joints + finger + cartesian_velocity + elbow + cartesian_pose + sensor.
        Each component is optional via boolean flags. Indices start at 0 (single-arm hardware block). -->
   <xacro:macro name="configure_arm_interfaces"
-    params="joint_prefix gpio_prefix include_effort_command:=1 include_finger_joint:=0
+    params="joint_prefix gpio_prefix robot_type include_effort_command:=1 include_finger_joint:=0
             include_elbow:=0
             include_cartesian_pose:=0
             include_sensor:=0 sensor_name:=''
             finger_position_only:=0">
 
     <!-- 7 arm joints (position/velocity/conditional-effort) -->
-    <xacro:configure_arm_joints joint_prefix="${joint_prefix}" include_effort_command="${include_effort_command}"/>
+    <xacro:configure_arm_joints joint_prefix="${joint_prefix}" robot_type="${robot_type}" include_effort_command="${include_effort_command}"/>
 
     <!-- Optional finger joint -->
     <xacro:if value="${include_finger_joint}">

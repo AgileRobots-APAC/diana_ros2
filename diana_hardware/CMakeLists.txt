@@ -20,8 +20,10 @@ find_package(diana_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
-find_package(Franka 0.13.2 REQUIRED)
+find_package(Franka 0.18.2 REQUIRED)
 find_package(rclcpp_components REQUIRED)
+find_package(realtime_tools REQUIRED)
+find_package(tinyxml2 REQUIRED)
 
 add_library(diana_hardware SHARED
         src/diana_action_server.cpp
@@ -38,6 +40,8 @@ target_include_directories(
         include
 )
 
+target_compile_definitions(diana_hardware PRIVATE NON_POLLING)
+
 ament_target_dependencies(
         diana_hardware
         hardware_interface
@@ -47,6 +51,11 @@ ament_target_dependencies(
         rclcpp_action
         diana_msgs
         std_srvs
+        realtime_tools
+)
+
+target_link_libraries(diana_hardware
+        tinyxml2::tinyxml2
 )
 
 pluginlib_export_plugin_description_file(hardware_interface diana_hardware.xml)
@@ -87,10 +96,12 @@ if(BUILD_TESTING)
 
     if(CHECK_TIDY)
         find_package(ament_cmake_clang_tidy REQUIRED)
-        set(ament_cmake_clang_tidy_CONFIG_FILE ../.clang-tidy)
+        set(ament_cmake_clang_tidy_CONFIG_FILE
+                "${CMAKE_CURRENT_SOURCE_DIR}/../.clang-tidy")
         ament_clang_tidy(${CMAKE_BINARY_DIR} --jobs 6)
-        set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600) # override default 300s
+        set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600)
     endif()
+
 endif()
 
 ament_export_include_directories(
@@ -104,5 +115,7 @@ ament_export_dependencies(
         hardware_interface
         pluginlib
         rclcpp
+        std_srvs
+        realtime_tools
 )
 ament_package()

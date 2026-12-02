@@ -9,10 +9,10 @@
                  include_finger_joint:=false
                  arm_prefix:=''
                  is_async:=false
-                 thread_priority:=50
+                 thread_priority:=98
                  **hardware_plugin">
 
-    <ros2_control name="${arm_prefix}DianaHardwareInterface" type="system" is_async="${is_async}">
+    <ros2_control name="${arm_prefix}DianaHardwareInterface" type="system" is_async="${str(is_async).strip().lower()}">
       <xacro:if value="${is_async}">
         <properties>
           <async scheduling_policy="detached" print_warnings="true" thread_priority="${thread_priority}"
@@ -26,8 +26,9 @@
         <xacro:insert_block name="hardware_plugin"/>
       </hardware>
 
-      <!-- Per-arm interfaces: joints, finger, cartesian velocity, cartesian pose, elbow, sensor -->
+      <!-- Per-arm interfaces: robot_type, joints, finger, cartesian velocity, cartesian pose, elbow, sensor -->
       <xacro:configure_arm_interfaces
+          robot_type="${robot_type}"
           joint_prefix="${arm_prefix}${robot_type}"
           gpio_prefix="${arm_prefix}"
           include_effort_command="${include_effort_command}"

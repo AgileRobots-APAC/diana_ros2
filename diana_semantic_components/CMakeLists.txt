@@ -15,26 +15,29 @@ option(CHECK_TIDY "Adds clang-tidy tests" OFF)
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
     Franka
+    builtin_interfaces
+    std_msgs
+    rclcpp
     diana_hardware
     diana_msgs
     geometry_msgs
+    realtime_tools
     sensor_msgs
     hardware_interface
-    controller_interface
     rclcpp_lifecycle
-    urdf)
+    urdf
+    controller_interface)
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(Franka 0.18.2 REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
-  find_package(${Dependency} REQUIRED)
+  if(NOT Dependency STREQUAL "Franka")
+    find_package(${Dependency} REQUIRED)
+  endif()
 endforeach()
 
-find_package(Franka 0.13.0 REQUIRED)
 find_package(Eigen3 REQUIRED)
-find_package(controller_interface REQUIRED)
-
-add_compile_definitions(EIGEN_MPL2_ONLY)
 
 add_library(
   diana_semantic_components SHARED
@@ -50,8 +53,7 @@ target_include_directories(
 
 target_link_libraries(diana_semantic_components Franka::Franka Eigen3::Eigen)
 
-ament_target_dependencies(diana_semantic_components Franka sensor_msgs
-                          geometry_msgs controller_interface ${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_target_dependencies(diana_semantic_components ${THIS_PACKAGE_INCLUDE_DEPENDS})
 
 install(TARGETS diana_semantic_components DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)
@@ -66,6 +68,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_xmllint REQUIRED)
   find_package(diana_msgs REQUIRED)
   find_package(ament_cmake_gmock REQUIRED)
+  find_package(controller_interface REQUIRED)
 
   set(CPP_DIRECTORIES src include)
   ament_clang_format(CONFIG_FILE ../.clang-format ${CPP_DIRECTORIES})
@@ -76,10 +79,11 @@ if(BUILD_TESTING)
   ament_pep257()
   ament_xmllint()
   if(CHECK_TIDY)
-    find_package(ament_cmake_clang_tidy REQUIRED)
-    set(ament_cmake_clang_tidy_CONFIG_FILE ../.clang-tidy)
-    ament_clang_tidy(${CMAKE_BINARY_DIR} --jobs 6)
-    set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600) # override default 300s
+        find_package(ament_cmake_clang_tidy REQUIRED)
+        set(ament_cmake_clang_tidy_CONFIG_FILE
+                "${CMAKE_CURRENT_SOURCE_DIR}/../.clang-tidy")
+        ament_clang_tidy(${CMAKE_BINARY_DIR} --jobs 6)
+        set_tests_properties(clang_tidy PROPERTIES TIMEOUT 600)
   endif()
 
   ament_add_gmock(test_diana_robot_state test/diana_robot_state_test.cpp)

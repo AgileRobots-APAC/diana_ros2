@@ -31,7 +31,7 @@
 #include <pluginlib/class_loader.hpp>
 #include <rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp>
 #include <rclcpp_lifecycle/state.hpp>
-#include <realtime_tools/realtime_buffer.hpp>
+#include <realtime_tools/realtime_thread_safe_box.hpp>
 #include <string>
 #include <vector>
 
@@ -53,7 +53,9 @@ using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface
  *     controllers can activate in simulation just like on real hardware, and
  *   - exporting the six `<prefix><robot_type>_tcp` force/torque state interfaces
  *     a semantic_components::ForceTorqueSensor requests, fed from an estimated
- *     external wrench (see updateRobotState()).
+ *     external wrench (see updateRobotState()), and
+ *   - exporting the 16 `<prefix><i>/cartesian_pose_state` interfaces claimed by
+ *     DianaCartesianPoseInterface, carrying the synthetic column-major O_T_EE.
  */
 class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInterface {
  public:
@@ -61,7 +63,7 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
                std::map<std::string, sim::Entity>& joints,
                const hardware_interface::HardwareInfo& hardware_info,
                sim::EntityComponentManager& ecm,
-               int& update_rate) -> bool override;
+               unsigned int update_rate) -> bool override;
 
   auto on_init(const hardware_interface::HardwareInfo& system_info) -> CallbackReturn override;
 
@@ -108,7 +110,7 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
 
   /**
    * Builds a synthetic franka::RobotState from the current simulated joint
-   * positions/velocities and publishes it into rt_robot_state_buffer_, so the
+   * positions/velocities and publishes it into robot_state_box_, so the
    * model semantic component sees a live configuration in simulation.
    *
    * @param time Current simulation time, used for RobotState::time.
@@ -125,7 +127,8 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
    * mapped to the EE frame via the Jacobian-transpose pseudo-inverse. tau_measured
    * is the JointTransmittedWrench projected on each joint axis (the same value the
    * wrapped system exposes as `effort`); ddq is a finite-diff of dq (skipped on the
-   * first cycle / dt<=0). With an identity tool, K_F_ext_hat_K equals O_F_ext_hat_K.
+   * first cycle / dt<=0). K_F_ext_hat_K is the same wrench rotated into the
+   * end-effector / stiffness frame K via O_R_EE^T (force and torque separately).
    *
    * O_F_ext_hat_K is the external wrench the environment applies TO the robot, matching
    * libfranka's convention (a contact pushing the flange +Z reads O_F_ext_hat_K.z > 0).
@@ -167,7 +170,7 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
   // DianaHardwareInterface: the StateInterface smuggles a pointer-to-pointer
   // (&hw_model_ptr_) reinterpret_cast to double*, so hw_model_ptr_ must stay
   // alive and stable for the controller's lifetime.
-  std::unique_ptr<franka::Model> diana_model_;
+  std::unique_ptr<franka::Model> franka_model_;
   std::unique_ptr<diana_hardware::Model> hw_model_;
   diana_hardware::Model* hw_model_ptr_ = nullptr;
   // True only when a single-arm franka::Model could be built for this robot_type. When
@@ -176,12 +179,12 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
   // force-torque interfaces.
   bool model_available_ = false;
 
-  // Thread-safe buffer mirroring diana_hardware's rt_robot_state_buffer_. read()
-  // writes a synthetic franka::RobotState here; the semantic component reads it
-  // through the smuggled &rt_robot_state_buffer_ptr_ pointer.
-  realtime_tools::RealtimeBuffer<franka::RobotState> rt_robot_state_buffer_;
-  realtime_tools::RealtimeBuffer<franka::RobotState>* rt_robot_state_buffer_ptr_ =
-      &rt_robot_state_buffer_;
+  // Mirrors diana_hardware's robot_state_box_. read() writes a synthetic
+  // franka::RobotState here; consumers copy via try_get()/get() through the
+  // smuggled &robot_state_box_ptr_ pointer.
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> robot_state_box_;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState>* robot_state_box_ptr_ =
+      &robot_state_box_;
 
   // The first seven configuration joints (in model order) are the arm joints
   // whose q/dq populate the synthetic RobotState consumed by the model.
@@ -190,15 +193,13 @@ class DianaGazeboHardwareInterface : public gz_ros2_control::GazeboSimSystemInte
   // Backing storage for the six <prefix><robot_type>_tcp force/torque state
   // interfaces (force.x/y/z, torque.x/y/z). Unlike robot_state/robot_model these
   // are plain doubles read directly by semantic_components::ForceTorqueSensor, not
-  // pointer-smuggled. Filled each cycle with the estimated external wrench in the
-  // stiffness frame K (K_F_ext_hat_K), matching the same value in the synthetic
-  // RobotState.
+  // pointer-smuggled. Filled each cycle with the estimated external wrench
+  // O_F_ext_hat_K, matching the same value in the synthetic RobotState.
   std::array<double, 6> tcp_wrench_{};
 
-  // Backing storage for the sixteen <prefix><i>/cartesian_pose_state interfaces (the
-  // column-major 4x4 O_T_EE pose). Read directly by
-  // diana_semantic_components::DianaCartesianPoseInterface; refreshed from the
-  // synthetic O_T_EE each read() cycle. Identity-initialised for the pre-model cycles.
+  // Backing storage for the 16 "<prefix><i>/cartesian_pose_state" interfaces claimed by
+  // DianaCartesianPoseInterface (Cartesian pose/impedance controllers). Holds the
+  // column-major 4x4 synthetic O_T_EE, refreshed each read(); initialised to identity.
   std::array<double, 16> cartesian_pose_state_{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
                                                0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
 

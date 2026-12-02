@@ -1,8 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
 
-option(CHECK_TIDY "Enable clang-tidy checks" OFF)
-option(CMAKE_EXPORT_COMPILE_COMMANDS "Enable compile commands export" OFF)
-
 project(diana_gazebo_hardware)
 
 # Default to C++17
@@ -17,10 +14,11 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
-find_package(Franka 0.18.0 REQUIRED)
+find_package(Franka 0.18.2 REQUIRED)
 find_package(diana_hardware REQUIRED)
 find_package(gz_ros2_control REQUIRED)
-find_package(ignition-gazebo6 REQUIRED)
+find_package(gz_sim_vendor REQUIRED)
+find_package(gz-sim REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pinocchio REQUIRED)
 find_package(pluginlib REQUIRED)
@@ -28,8 +26,6 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(realtime_tools REQUIRED)
 find_package(Eigen3 REQUIRED)
-
-add_compile_definitions(EIGEN_MPL2_ONLY)
 
 add_library(
         diana_gz_hardware_plugins
@@ -48,7 +44,6 @@ ament_target_dependencies(diana_gz_hardware_plugins
         ament_index_cpp
         Franka
         diana_hardware
-        gz_ros2_control
         hardware_interface
         pluginlib
         rclcpp
@@ -56,8 +51,40 @@ ament_target_dependencies(diana_gz_hardware_plugins
         realtime_tools
 )
 
+# gz_ros2_control provides the GazeboSimSystemInterface base class as headers
+# only. Deliberately depend on it for include directories WITHOUT linking its
+# libraries: libgz_hardware_plugins.so / libgz_ros2_control-system.so are
+# class_loader/pluginlib plugins and must be loaded exclusively through pluginlib
+# at runtime. Linking them (as ament_target_dependencies would) adds a DT_NEEDED
+# that makes the dynamic loader run GazeboSimSystem's plugin registration outside
+# class_loader's tracking, so the createSharedInstance("gz_ros2_control/GazeboSimSystem")
+# call in initSim() then fails with "no factory exists for it".
+# ${gz_ros2_control_INCLUDE_DIRS} carries the transitive dependency headers
+# (controller_manager, hardware_interface, ...), and the imported system target
+# carries the package's own include/gz_ros2_control prefix. Taking include
+# directories only (never the target itself) keeps the plugin libraries off the
+# link interface.
+target_include_directories(diana_gz_hardware_plugins SYSTEM PUBLIC
+        ${gz_ros2_control_INCLUDE_DIRS}
+)
+# Also pull the package's own include/gz_ros2_control prefix from the imported
+# system target. Guard on target existence so a renamed/removed target in a
+# future gz_ros2_control release fails loudly at configure time rather than
+# silently dropping the include path (which would only surface as a build error).
+if(TARGET gz_ros2_control::gz_ros2_control-system)
+        target_include_directories(diana_gz_hardware_plugins SYSTEM PUBLIC
+                $<TARGET_PROPERTY:gz_ros2_control::gz_ros2_control-system,INTERFACE_INCLUDE_DIRECTORIES>
+        )
+elseif(NOT gz_ros2_control_INCLUDE_DIRS)
+        message(FATAL_ERROR
+                "gz_ros2_control provides neither the "
+                "gz_ros2_control::gz_ros2_control-system imported target nor "
+                "gz_ros2_control_INCLUDE_DIRS; cannot locate the "
+                "GazeboSimSystemInterface headers.")
+endif()
+
 target_link_libraries(diana_gz_hardware_plugins
-        ignition-gazebo6::core
+        gz-sim::gz-sim
         pinocchio::pinocchio
 )
 

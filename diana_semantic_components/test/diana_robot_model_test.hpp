@@ -20,9 +20,10 @@
 #include <string>
 #include <vector>
 
-#include "diana_semantic_components/diana_robot_model.hpp"
+#include <realtime_tools/realtime_thread_safe_box.hpp>
 #include "franka/model.h"
 #include "franka/robot_state.h"
+#include "diana_semantic_components/diana_robot_model.hpp"
 #include "gmock/gmock.h"
 
 class DianaRobotModelTest;
@@ -52,7 +53,8 @@ class DianaRobotModelTestFriend : public diana_semantic_components::DianaRobotMo
               given_diana_semantic_model_initialized_when_get_coriolis_expect_one);
   FRIEND_TEST(DianaRobotModelTest,
               given_diana_semantic_model_initialized_when_get_gravity_expect_one);
-  FRIEND_TEST(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_pose_expect_one);
+  FRIEND_TEST(DianaRobotModelTest,
+              given_diana_semantic_model_initialized_when_get_pose_expect_one);
   FRIEND_TEST(DianaRobotModelTest,
               given_diana_semantic_model_initialized_when_get_mass_expect_correct);
   FRIEND_TEST(DianaRobotModelTest, given_diana_semantic_model_not_initialized_expect_exception);
@@ -71,7 +73,7 @@ class DianaRobotModelTestFriend : public diana_semantic_components::DianaRobotMo
 
  public:
   DianaRobotModelTestFriend(const std::string& model_interface_name,
-                            const std::string& model_state_name)
+                             const std::string& model_state_name)
       : diana_semantic_components::DianaRobotModel(model_interface_name, model_state_name) {}
   DianaRobotModelTestFriend() = delete;
 
@@ -93,7 +95,9 @@ class DianaRobotModelTest : public ::testing::Test {
   MockModel* model_address = &mock_model;
 
   franka::RobotState robot_state;
-  franka::RobotState* robot_state_address = &robot_state;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> robot_state_box;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState>* robot_state_box_ptr =
+      &robot_state_box;
 
   std::unique_ptr<DianaRobotModelTestFriend> diana_robot_model_friend;
 

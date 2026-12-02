@@ -30,3 +30,4 @@ TEST_ROBOT_2:
   robot_ip: ""
   use_fake_hardware: "true"
   use_rviz: "false"
+
