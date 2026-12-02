@@ -17,49 +17,80 @@
 
 #include <limits>
 #include <memory>
+#include <realtime_tools/realtime_thread_safe_box.hpp>
 #include <string>
 #include <vector>
-#include "urdf/model.h"
 
 #include "diana_msgs/msg/diana_robot_state.hpp"
 #include "franka/robot_state.h"
 #include "semantic_components/semantic_component_interface.hpp"
+#include "urdf/model.h"
 
-namespace diana_semantic_components {
+namespace diana_semantic_components
+{
 class DianaRobotState
-    : public semantic_components::SemanticComponentInterface<diana_msgs::msg::DianaRobotState> {
- public:
-  explicit DianaRobotState(const std::string& name, const std::string& robot_description);
+: public semantic_components::SemanticComponentInterface<diana_msgs::msg::DianaRobotState>
+{
+public:
+  explicit DianaRobotState(const std::string & name, const std::string & robot_description);
 
   virtual ~DianaRobotState() = default;
 
   /**
+   * Assign loaned state interfaces and resolve the robot state box the hardware
+   * exports through them.
+   *
+   * \return true when the interfaces were claimed and the box was resolved.
+   */
+  auto assign_loaned_state_interfaces(
+    std::vector<hardware_interface::LoanedStateInterface> & state_interfaces) -> bool;
+
+  /**
+   * Drop the cached box pointer and release loaned interfaces.
+   */
+  auto release_interfaces() -> void;
+
+  /**
    * @param[in/out] message Initializes this message to contain the respective frame_id information
    */
-  virtual auto initialize_robot_state_msg(diana_msgs::msg::DianaRobotState& message) -> void;
+  virtual auto initialize_robot_state_msg(diana_msgs::msg::DianaRobotState & message) -> void;
 
   /**
    * Constructs and return a DianaRobotState message from the current values.
-   * \return DianaRobotState message from values;
+   * Lazily resolves the state box if it was not resolved during
+   * assign_loaned_state_interfaces() (e.g. when interfaces were claimed via the base API).
+   * \return true if the message was populated; false if the state box could not be resolved.
    */
-  virtual auto get_values_as_message(diana_msgs::msg::DianaRobotState& message) -> bool;
+  virtual auto get_values_as_message(diana_msgs::msg::DianaRobotState & message) -> bool;
 
- protected:
+protected:
   /**
    * @brief Get the robot state object
    *
    * @return franka::RobotState
    */
-  auto get_robot_state() -> franka::RobotState*;
+  auto get_robot_state() -> franka::RobotState *;
 
- private:
-  franka::RobotState* robot_state_ptr;
+private:
+  using Base = semantic_components::SemanticComponentInterface<diana_msgs::msg::DianaRobotState>;
+
+  /**
+   * Resolves and caches the robot state box from the claimed state interface.
+   * \return true if the box was resolved.
+   */
+  auto initialize_state_buffer() -> bool;
+
+  franka::RobotState robot_state_;
+  bool cached_robot_state_valid_{false};
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> * robot_state_box_{nullptr};
 
   std::string robot_description_;
   std::string robot_name_;
   const std::string state_interface_name_{"robot_state"};
   std::string full_robot_state_interface_name_;
   bool gripper_loaded_{false};
+  size_t base_link_index_{0};
+  size_t flange_link_index_{0};
   size_t kEndEffectorLinkIndex{8};
   // TODO(yazi_ba) update stiffness frame with the user defined transformation
   size_t kStiffnessLinkIndex{8};
@@ -84,7 +115,7 @@ class DianaRobotState
    *
    * @param link root link
    */
-  auto set_child_links(const std::shared_ptr<const urdf::Link>& link) -> void;
+  auto set_child_links(const std::shared_ptr<const urdf::Link> & link) -> void;
 
   /**
    * @brief Check if gripper is loaded and robot_name + "_hand_tcp" frame exists
@@ -106,7 +137,7 @@ class DianaRobotState
    * @param link_name
    * @return size_t
    */
-  auto get_link_index(const std::string& link_name) -> size_t;
+  auto get_link_index(const std::string & link_name) -> size_t;
 };
 
 }  // namespace diana_semantic_components

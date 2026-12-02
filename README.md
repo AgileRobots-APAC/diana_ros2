@@ -1,38 +1,48 @@
 # ROS 2 Integration for Diana Robots
 
-> **Migration notice:** _diana_ros2_ was migrated from
-> [_franka_ros2_](https://github.com/frankarobotics/franka_ros2) to support the
-> Diana series of robotic arms, which also communicate over **libfranka**. The
-> package layout, code structure, and configuration style intentionally mirror
-> _franka_ros2_, so the robot description, messages, hardware interface, semantic
-> components, controllers, MoveIt configuration, and Gazebo bringup have been
-> adapted for Diana robots while keeping the two repositories easy to compare.
-
-> **Note:** _diana_ros2_ is not officially supported on Windows.
+> **Migration notice:** `diana_ros2` was migrated from
+> [`franka_ros2`](https://github.com/frankarobotics/franka_ros2) to support
+> Diana arms that communicate through `libfranka`. The repository follows
+> the upstream package structure, with robot descriptions, messages,
+> hardware interfaces, controllers, MoveIt configuration, and Gazebo
+> bringup adapted for Diana robots.
+>
+> **Note:** `diana_ros2` is not officially supported on Windows.
 
 > ### ⚠️ IMPORTANT: libfranka is built for ONE Diana arm type
 >
-> The rate-limiting parameters in libfranka (joint/Cartesian/elbow jerk,
-> acceleration and velocity limits) differ between Diana3, Diana7 and Diana7G2.
-> As a **temporary solution**, they are selected **at compile time** through
-> [diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay),
-> **not** by the `robot_type` launch argument.
+> The joint, Cartesian, and elbow rate limits differ between Diana3, Diana7,
+> and Diana7G2. The
+> [Diana libfranka overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay)
+> selects those limits at compile time. The `robot_type` launch argument
+> selects the robot model and configuration at runtime.
 >
-> - Before building, run `src/scripts/select_diana_arm.sh <diana3|diana7|diana7g2>`
->   to apply the libfranka patch that matches your **real robot**
->   (see [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build)).
-> - **Every time you switch to a different real robot model, you must run the
->   script again and rebuild libfranka and every package that depends on it**
->   (see [Switch to a different real robot](#switch-to-a-different-real-robot)).
-> - `robot_type` must match the arm libfranka was built for. Nothing checks this
->   at runtime, and a mismatch silently applies the wrong limits when rate
->   limiting is enabled.
-> - One workspace build serves one arm type. Running different Diana models at
->   the same time (e.g. a multi-robot `diana.config.yaml` mixing `diana3` and
->   `diana7`) is **not supported** with this build.
+> - Before building for a **physical robot**, run
+>   `bash src/scripts/select_diana_arm.sh <arm>` with `diana3`, `diana7`,
+>   or `diana7g2`. Importing the overlay tag alone does not apply the patch.
+> - **When switching to a different physical arm model, apply the matching
+>   patch and rebuild `libfranka` and its dependent packages.**
+> - Use the same model for the build and for every physical arm connected
+>   through that build. Mixed-model real-hardware setups are outside the scope
+>   of the static per-arm build.
+> - Fake hardware and Gazebo examples can use any supported Diana arm type
+>   without changing the arm patch. However, Diana Duo is temporarily
+>   restricted to two identical arm types in all configurations until
+>   libfranka supports dynamic robot type selection.
 >
-> Simulation and fake hardware (`use_fake_hardware:=true`, Gazebo) do not use
-> the libfranka rate limits, so they work with any build.
+> **Robot model selection in this README**
+>
+> Diana3 is the reference model used in the configuration examples.
+> Supported model identifiers are `diana3`, `diana7`, and `diana7g2`.
+>
+> In commands, `<diana3/diana7/diana7g2>` is a placeholder: replace the entire
+> placeholder, including the angle brackets, with exactly one supported model.
+> For example, use `robot_type:=diana3` for Diana3.
+>
+> For physical hardware, the connected robot model, the arm patch used to
+> build libfranka, and the model selected by the launch argument or YAML
+> configuration must all match. Changing a launch argument or YAML file does
+> not change the limits compiled into libfranka.
 
 ## Table of Contents
 
@@ -40,65 +50,66 @@
 - [Packages](#packages)
 - [Caution](#caution)
 - [Setup](#setup)
+  - [Prerequisites](#prerequisites)
   - [Local Machine Installation](#local-machine-installation)
   - [Docker Container Installation](#docker-container-installation)
-  - [Select the Diana arm for libfranka (static build)](#select-the-diana-arm-for-libfranka-static-build)
+  - [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka)
   - [Switch to a different real robot](#switch-to-a-different-real-robot)
 - [Test the Setup](#test-the-setup)
+  - [Run a sample ROS 2 application](#run-a-sample-ros-2-application)
+  - [Run single-arm bringup](#run-single-arm-bringup)
+  - [Run a ROS 2 example controller](#run-a-ros-2-example-controller)
+  - [Run different controllers for different robots](#run-different-controllers-for-different-robots)
+  - [Run multiple robots with namespaces](#run-multiple-robots-with-namespaces)
+  - [Run Diana Duo](#run-diana-duo)
+    - [Run Diana Duo with MoveIt](#run-diana-duo-with-moveit)
+  - [Run Gazebo examples with ROS 2](#run-gazebo-examples-with-ros-2)
+  - [Run MoveIt with Gazebo](#run-moveit-with-gazebo)
+    - [Run Diana Duo with MoveIt and Gazebo](#run-diana-duo-with-moveit-and-gazebo)
+- [Test the Build](#test-the-build)
 - [Troubleshooting](#troubleshooting)
-  - [libfranka: UDP receive: Timeout error](#libfranka-udp-receive-timeout-error)
+  - [libfranka UDP receive timeout](#libfranka-udp-receive-timeout)
+  - [Gazebo or visualization does not start](#gazebo-or-visualization-does-not-start)
 - [Contributing](#contributing)
 - [License](#license)
 - [Contact](#contact)
 
 ## About
 
-The **diana_ros2** repository provides a **ROS 2** integration of **libfranka**,
-allowing efficient control of Diana series arms within the ROS 2 framework. It is
-a migration of the Franka ROS 2 stack for the Diana robots, which share the same
-7-DOF kinematic structure but expose the libfranka communication interface.
-
-The project is designed to facilitate robotic research and development by
-providing a robust interface for controlling the research versions of the Diana
-robots. Currently, three arm types are supported:
+`diana_ros2` integrates Diana arms with ROS 2 through `libfranka` and
+`ros2_control`. The `jazzy` branch targets **ROS 2 Jazzy on Ubuntu 24.04**.
 
 | Robot type | Degrees of freedom | Payload |
-|---|---|---|
+|---|---:|---:|
 | `diana3` | 7 | 3 kg |
 | `diana7` | 7 | 7 kg |
 | `diana7g2` | 7 | 7 kg |
 
-Because Diana arms cannot be fitted with a Franka Hand, the gripper packages and
-gripper-specific configurations inherited from _franka_ros2_ are not used. An
-optional Diana end-effector (`ee_id:=diana_hand`) is provided instead, and it is
-disabled by default.
+The stack supports single-arm and dual-arm (Diana Duo) configurations, including
+hardware bringup, example controllers, MoveIt 2, and Gazebo.
 
-For convenience, we provide `Dockerfile` and `docker-compose.yml` files. While it
-is possible to build **diana_ros2** directly on your local machine, this approach
-requires manual installation of certain dependencies, while many others will be
-automatically installed by the **ROS 2** build system (e.g., via **rosdep**).
-This can result in a large number of libraries being installed on your system,
-potentially causing conflicts. Using Docker encapsulates these dependencies
-within the container, minimizing such risks. Docker also ensures a consistent and
-reproducible build environment across systems. For these reasons, we recommend
-using Docker.
+Diana Duo currently requires two identical arm types for hardware bringup,
+fake hardware, MoveIt 2, and Gazebo. Mixed arm types are temporarily
+disabled due to the static robot type selection in libfranka.
+
+The examples below use the arm-only configurations. The repository provides a
+`Dockerfile` and `docker-compose.yml` for a reproducible Jazzy environment.
+Docker is recommended when the host runs a different Ubuntu release.
 
 ## Packages
-
-The workspace mirrors the _franka_ros2_ structure:
 
 | Package | Description |
 |---|---|
 | `diana_bringup` | Launch files and run-time configurations for using Diana robots with `ros2_control`. |
-| `diana_description` | URDF/Xacro files, meshes, and RViz resources for the Diana robots. |
+| `diana_description` | URDF/Xacro files, meshes, and RViz resources for the Diana robots. Imported through `dependency.repos`. |
 | `diana_msgs` | Messages and actions specific to Diana robots. |
 | `diana_hardware` | Hardware interface plugins for using Diana robots with `ros2_control`. |
-| `diana_semantic_components` | Semantic components for using Diana robots with `ros2_control`. |
+| `diana_semantic_components` | Access to Diana robot state, model, and Cartesian interfaces. |
 | `diana_robot_state_broadcaster` | Controller that broadcasts Diana robot states. |
 | `diana_example_controllers` | Example controllers for controlling Diana robots with `ros2_control`. |
-| `diana_moveit_config` | MoveIt2 configuration files for the Diana robots. |
+| `diana_moveit_config` |  MoveIt2 configuration files for the Diana robots. |
 | `diana_gazebo` | Gazebo bringup (`diana_gazebo_bringup`) and Gazebo hardware interface (`diana_gazebo_hardware`). |
-| `diana_gripper` | Diana gripper interface. |
+| `diana_selfcollision` | Self-collision monitor used by Diana Duo bringup. |
 | `diana_ros2` | Meta package that pulls in the whole stack. |
 | `libfranka` | Cloned as a dependency through [diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay) (see `dependency.repos`): the versioned overlay tag, together with one per-arm Diana patch, selects the upstream libfranka version and builds it for a single arm type. |
 
@@ -114,26 +125,26 @@ are encouraged to report any bugs via the project issue tracker.
 This repository contains a `.repos` file (`dependency.repos`) that helps you
 clone the required dependencies for diana_ros2.
 
-_**diana_ros2**_ is built upon _**ROS 2 humble**_.
+_**diana_ros2**_ is built upon _**ROS 2 jazzy**_.
 
-To set up your ROS 2 environment, follow the official _**humble**_ installation
+To set up your ROS 2 environment, follow the official _**jazzy**_ installation
 instructions provided
-[**here**](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html).
+[**here**](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html).
 The guide discusses two main installation options: **Desktop** and **Bare Bones**.
 
 #### Choose **one** of the following:
 
-- **ROS 2 "Desktop Install"** (`ros-humble-desktop`)
+- **ROS 2 "Desktop Install"** (`ros-jazzy-desktop`)
   Includes a full ROS 2 installation with GUI tools and visualization packages
   (e.g., RViz and Gazebo).
   **Recommended** for users who need simulation or visualization capabilities.
 
-- **"ROS-Base Install (Bare Bones)"** (`ros-humble-ros-base`)
+- **"ROS-Base Install (Bare Bones)"** (`ros-jazzy-ros-base`)
   A minimal installation that includes only the core ROS 2 libraries.
   Suitable for resource-constrained environments or headless systems.
 
 ```bash
-# replace <YOUR CHOICE> with either ros-humble-desktop or ros-humble-ros-base
+# replace <YOUR CHOICE> with either ros-jazzy-desktop or ros-jazzy-ros-base
 sudo apt install <YOUR CHOICE>
 ```
 
@@ -145,13 +156,12 @@ Also install the **Development Tools** package:
 sudo apt install ros-dev-tools
 ```
 
-Installing the **Desktop** or **Bare Bones** should automatically source the
-**ROS 2** environment but, under some circumstances you may need to do this
-again:
+Source the **ROS 2** environment before building or running the workspace:
 
 ```bash
-source /opt/ros/humble/setup.sh
+source /opt/ros/jazzy/setup.sh
 ```
+
 
 ### Local Machine Installation
 
@@ -163,7 +173,7 @@ source /opt/ros/humble/setup.sh
 
 2. **Clone the Repository:**
    ```bash
-   git clone https://github.com/AgileRobots-APAC/diana_ros2.git src
+   git clone -b jazzy https://github.com/AgileRobots-APAC/diana_ros2.git src
    ```
 
 3. **Install the dependencies:**
@@ -176,15 +186,15 @@ source /opt/ros/humble/setup.sh
 4. **Select your Diana arm and patch libfranka (required for real robots):**
    ```bash
    # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
+   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
    ```
    The script must run before the first build. Without it, libfranka is built
    unpatched, with the upstream Franka FR3 limits. See
-   [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
+   [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
 
 5. **Detect and install project dependencies:**
    ```bash
-   rosdep install --from-paths src --ignore-src --rosdistro humble -y
+   rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
    ```
 
 6. **Build:**
@@ -199,6 +209,7 @@ source /opt/ros/humble/setup.sh
    source install/setup.sh
    ```
 
+
 ### Docker Container Installation
 
 The **diana_ros2** package includes a `Dockerfile` and a `docker-compose.yml`,
@@ -211,7 +222,7 @@ the setup guide from
 
 1. **Clone the Repository:**
    ```bash
-   git clone http://10.11.0.11/agileapac/dianaros2/diana_ros2.git
+   git clone -b jazzy https://github.com/AgileRobots-APAC/diana_ros2.git
    cd diana_ros2
    ```
 
@@ -252,9 +263,9 @@ the setup guide from
    Inside the container, from `/ros2_ws`:
    ```bash
    # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
+   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
    ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
+   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
 
 7. **Build the workspace:**
    ```bash
@@ -286,9 +297,9 @@ the setup guide from
    Open a terminal in `/ros2_ws` and run:
    ```bash
    # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
+   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
    ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
+   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
 
 5. **Build the workspace:**
    ```bash
@@ -300,7 +311,8 @@ the setup guide from
    source install/setup.bash
    ```
 
-### Select the Diana arm for libfranka (static build)
+
+### Select the Diana arm for libfranka
 
 > ⚠️ **The arm type is fixed when libfranka is compiled.** Build for the arm you
 > will actually connect to, and rebuild whenever you switch arms (see
@@ -408,6 +420,7 @@ The patch path is relative to the `libfranka` directory because of `-C`.
 
 </details>
 
+
 ### Switch to a different real robot
 
 > ⚠️ **You must recompile when you connect to a different Diana model.**
@@ -419,7 +432,7 @@ Run these commands from the workspace root:
 1. **Select the new arm:**
    ```bash
    # replace <ARM> with the new arm: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
+   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
    ```
 
 2. **Rebuild libfranka and every package that depends on it.** Packages such as
@@ -441,6 +454,7 @@ Run these commands from the workspace root:
    source install/setup.bash
    ```
 
+
 ## Test the Setup
 
 ### Run a sample ROS 2 application
@@ -450,7 +464,7 @@ following command to use dummy hardware:
 
 ```bash
 ros2 launch diana_moveit_config moveit.launch.py \
-  robot_type:=diana3 robot_ip:=dont-care use_fake_hardware:=true
+  robot_type:=<diana3/diana7/diana7g2> robot_ip:=dont-care use_fake_hardware:=true
 ```
 
 Use `robot_type` to select one of `diana3`, `diana7`, or `diana7g2`. You can use
@@ -462,23 +476,74 @@ If you want to run this example with namespaces, use the `namespace` argument an
 manually set your namespace in the corresponding `moveit_<robot_type>.rviz` file
 under `Move Group Namespace`.
 
-### Run a ROS 2 example controller
+### Run single-arm bringup
 
-To run any example controller, make sure to add your desired configuration in
-`diana.config.yaml` and run:
+To bring up a Diana robot without starting a motion controller:
 
 ```bash
-ros2 launch diana_bringup example.launch.py controller_names:=your_desired_controller
+ros2 launch diana_bringup diana.launch.py \
+  robot_type:=<diana3/diana7/diana7g2> use_fake_hardware:=true use_rviz:=true
+```
+
+To connect to a physical robot, set `use_fake_hardware:=false` and provide the
+robot's IP address using `robot_ip`. Make sure libfranka has been built for
+the corresponding Diana arm type.
+
+The launch starts the hardware interface and the corresponding state broadcasters.
+Motion controllers can be loaded separately.
+
+To inspect the available controllers and hardware interfaces:
+
+```bash
+ros2 control list_controllers
+ros2 control list_hardware_interfaces
+```
+
+### Run a ROS 2 example controller
+
+This launch reads each robot's model, IP address, namespace, and hardware mode from `robot_config_file`.  Before launching, edit `diana_bringup/config/diana.config.yaml`. 
+**Be careful to choose the correct `<robot_type>`.**
+
+```bash
+ROBOT1:
+  robot_type: "diana3"  # Choose diana3, diana7, or diana7g2.
+  robot_ip: "<ROBOT_IP>"
+  use_fake_hardware: "true"
+```
+
+**For real robot:** replace `<ROBOT_IP>` with the robot's actual IP address
+and set `use_fake_hardware: "false"`. The configured model must match the
+connected robot and the libfranka build. 
+**For fake hardware:** keep `use_fake_hardware: "true"`.
+
+To run an example controller, configure your robot in
+`diana_bringup/config/diana.config.yaml` and run:
+
+```bash
+ros2 launch diana_bringup diana.example_controllers.launch.py \
+  robot_config_file:=diana.config.yaml \
+  controller_names:=joint_impedance_example_controller
 ```
 
 You can select one of the controllers from `controllers.yaml`.
 
-> Note: elbow and cartesian examples call services (e.g.
-> `set_full_collision_behavior`) and require interfaces that are only provided by
-> the real `diana_hardware` interface, so they need `use_fake_hardware: "false"`
-> and a reachable robot. With `mock_components/GenericSystem` use the joint-level
-> examples (`gravity_compensation_example_controller`,
-> `joint_impedance_example_controller`).
+To use custom robot and controller configuration files, provide their paths
+using the `robot_config_file` and `controllers_yaml` arguments.
+
+> Note: elbow and Cartesian examples require services and interfaces provided
+> by the real `diana_hardware` interface. With fake hardware, use joint-level
+> examples such as `gravity_compensation_example_controller` or
+> `joint_impedance_example_controller`. Fake hardware is intended for interface
+> and controller testing rather than dynamic simulation.
+
+To run the joint impedance example with inverse kinematics, use its dedicated
+launch file, which also starts the required MoveIt services:
+
+```bash
+ros2 launch diana_bringup \
+  diana.joint_impedance_with_ik_example_controller.launch.py \
+  robot_config_file:=diana.config.yaml
+```
 
 ### Run different controllers for different robots
 
@@ -486,20 +551,27 @@ If you want to run a specific controller for each robot, you must specify the
 controllers you want to run as follows (example for three robots):
 
 ```bash
-ros2 launch diana_bringup example.launch.py controller_names:="joint_position_example_controller,gravity_compensation_example_controller,joint_impedance_example_controller"
+ros2 launch diana_bringup diana.example_controllers.launch.py \
+  robot_config_file:=diana.config.yaml \
+  controller_names:="joint_position_example_controller,gravity_compensation_example_controller,joint_impedance_example_controller"
 ```
 
-If fewer controllers than the number of robots are specified, only the first
-controller is used for all the robots.
+If the number of specified controllers does not match the number of robots,
+the first controller is used for all robots.
 
 ### Run multiple robots with namespaces
 
 To bring up more than one Diana robot, add an entry per robot in
-`diana_bringup/config/diana.config.yaml`, giving each one a unique `namespace`,
-`robot_type`, and `robot_ip`. Then run:
+`diana_bringup/config/diana.config.yaml`. Give each robot a unique namespace and its corresponding IP address.
+Set `robot_type` explicitly in every enabled robot entry.
+
+For multiple physical robots using this static libfranka build, all robot
+models must match the model used to build libfranka.
 
 ```bash
-ros2 launch diana_bringup example.launch.py
+ros2 launch diana_bringup diana.example_controllers.launch.py \
+  robot_config_file:=diana.config.yaml \
+  controller_names:=joint_impedance_example_controller
 ```
 
 Each robot's topics and services are namespaced, e.g. the controller manager can
@@ -510,29 +582,149 @@ ros2 topic list | grep joint_states
 ros2 service list | grep controller_manager
 ```
 
+### Run Diana Duo
+
+Duo bringup, Duo MoveIt, and Duo MoveIt with Gazebo read the arm models from
+the `DIANA_DUO.robot_types` field in `robot_config_file`.
+
+The default `diana_bringup/config/diana_duo.config.yaml` pairs two Diana3 arms,
+uses the `left` and `right` prefixes, and enables fake hardware.
+
+To bring up Diana Duo without starting a motion controller:
+
+```bash
+ros2 launch diana_bringup diana_duo.launch.py use_rviz:=true
+```
+
+To run the dual-arm joint impedance example:
+
+```bash
+ros2 launch diana_bringup diana_duo.launch.py \
+  controller_name:=diana_duo_joint_impedance_example_controller \
+  use_rviz:=true
+```
+
+The Duo launch uses the singular `controller_name` argument and starts the
+self-collision monitor. If no controller is specified, only the bringup and
+state broadcasting components are started.
+
+Configure the arm types, prefixes, IP addresses, and hardware mode in
+`diana_duo.config.yaml`. A custom configuration file can be provided using
+`robot_config_file`.
+
+Diana Duo currently requires two identical arm types for hardware bringup,
+fake hardware, MoveIt 2, and Gazebo. Mixed arm types are temporarily
+disabled due to the static robot type selection in libfranka.
+
+#### Run Diana Duo with MoveIt
+
+```bash
+ros2 launch diana_moveit_config moveit_duo.launch.py
+```
+
+This launch uses the same `diana_duo.config.yaml` configuration file.
+Duo MoveIt currently requires two identical arm types.
+
+To use a custom configuration:
+
+```bash
+ros2 launch diana_moveit_config moveit_duo.launch.py \
+  robot_config_file:=/path/to/diana_duo.config.yaml
+```
+
 ### Run Gazebo examples with ROS 2
 
 To visualize the Diana robot model:
 
 ```bash
-ros2 launch diana_gazebo_bringup visualize_diana_robot.launch.py robot_type:=diana3
+ros2 launch diana_gazebo_bringup visualize_diana_robot.launch.py robot_type:=<diana3/diana7/diana7g2>
 ```
 
 To run a Diana arm with an example controller inside Gazebo:
 
 ```bash
 ros2 launch diana_gazebo_bringup gazebo_diana_arm_example_controller.launch.py \
-  robot_type:=diana3 controller:=gravity_compensation_example_controller
+  robot_type:=<diana3/diana7/diana7g2> controller:=gravity_compensation_example_controller
 ```
+
+To run Diana Duo joint impedance example in Gazebo:
+
+```bash
+ros2 launch diana_gazebo_bringup \
+  gazebo_diana_duo_example_controller.launch.py \
+  robot_type:=<diana3/diana7/diana7g2>
+```
+
+<!-- Temporarily require identical arm types for Diana Duo.
+
+To simulate two different Diana arm types:
+
+```bash
+ros2 launch diana_gazebo_bringup \
+  gazebo_diana_duo_example_controller.launch.py \
+  left_robot_type:=diana3 right_robot_type:=diana7
+```
+
+Use `robot_type` for identical arms, or specify `left_robot_type` and
+`right_robot_type` individually for mixed configurations.
+
+-->
+
+Use `robot_type` to select the arm type for both arms. If `left_robot_type`
+and `right_robot_type` are specified individually, they must currently be
+identical.
+
+Diana Duo Gazebo currently requires the root ROS namespace.
+
+### Run MoveIt with Gazebo
+
+To launch Gazebo and MoveIt together:
+
+```bash
+ros2 launch diana_moveit_config moveit_gazebo.launch.py robot_type:=<diana3/diana7/diana7g2>
+```
+
+Set `robot_type` to `diana3`, `diana7`, or `diana7g2`. Once RViz opens, select the corresponding planning group (e.g., `diana3_arm`), set a goal, and click **Plan & Execute** to move the robot in Gazebo.
+
+#### Run Diana Duo with MoveIt and Gazebo
+
+To launch Diana Duo with Gazebo and MoveIt:
+
+```bash
+ros2 launch diana_moveit_config moveit_duo_gazebo.launch.py
+```
+
+The launch reads the arm configuration from `diana_duo.config.yaml`.
+To use a different configuration file:
+
+```bash
+ros2 launch diana_moveit_config moveit_duo_gazebo.launch.py \
+  robot_config_file:=/path/to/diana_duo.config.yaml
+```
+
+Duo MoveIt with Gazebo currently requires:
+
+- Two identical Diana arm types.
+- `left` and `right` arm prefixes.
+- An empty ROS namespace.
+
+Once RViz opens, select the corresponding planning group, set a goal,
+and click **Plan & Execute** to move the robot in Gazebo.
 
 ## Test the build
 
+To run functional tests while excluding code formatting and linting checks,
+use the following command. Sequential execution is recommended to avoid
+interference between integration tests.
+
 ```bash
-colcon test
+colcon test --executor sequential --ctest-args -j1 -LE linter
+colcon test-result --verbose
 ```
 
 > Remember, diana_ros2 is under development.
 > Warnings can be expected.
+
 
 ## Troubleshooting
 
@@ -552,7 +744,7 @@ the libfranka documentation.
 Make sure both the ROS 2 environment and the built workspace are sourced:
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ```
 
@@ -577,3 +769,4 @@ For questions or support, please open an issue on the project issue tracker.
 
 See the [Franka Control Interface (FCI) documentation](https://frankarobotics.github.io/docs)
 for more information about libfranka.
+

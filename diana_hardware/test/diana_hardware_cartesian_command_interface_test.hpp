@@ -13,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <gmock/gmock.h>
 #include <exception>
+#include <gmock/gmock.h>
 #include <rclcpp/rclcpp.hpp>
 #include <tuple>
 
@@ -28,49 +28,58 @@
 #include "test_utils.hpp"
 
 class DianaCartesianCommandInterfaceTest
-    : public ::testing::TestWithParam<std::tuple<std::vector<std::string>, std::string>> {
- public:
+    : public ::testing::TestWithParam<
+          std::tuple<std::vector<std::string>, std::string>> {
+public:
   auto SetUp() -> void override {
     auto filename = TEST_CASE_DIRECTORY + robot_type + ".urdf";
     auto urdf_string = readFileToString(filename);
-    auto parsed_hardware_infos = hardware_interface::parse_control_resources_from_urdf(urdf_string);
+    auto parsed_hardware_infos =
+        hardware_interface::parse_control_resources_from_urdf(urdf_string);
     auto number_of_expected_hardware_components = 1;
 
-    ASSERT_EQ(parsed_hardware_infos.size(), number_of_expected_hardware_components);
+    ASSERT_EQ(parsed_hardware_infos.size(),
+              number_of_expected_hardware_components);
 
     default_hardware_info = parsed_hardware_infos[0];
     default_diana_hardware_interface.on_init(default_hardware_info);
   }
 
- protected:
+protected:
   std::string robot_type{"diana3"};
   std::shared_ptr<MockRobot> default_mock_robot = std::make_shared<MockRobot>();
   hardware_interface::HardwareInfo default_hardware_info;
-  diana_hardware::DianaHardwareInterface default_diana_hardware_interface{default_mock_robot,
-                                                                          robot_type};
+  diana_hardware::DianaHardwareInterface default_diana_hardware_interface{
+      default_mock_robot, robot_type};
 
   const std::vector<std::string> k_hw_cartesian_pose_names{
-      "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"};
-  const std::vector<std::string> k_hw_cartesian_velocities_names{"vx", "vy", "vz",
-                                                                 "wx", "wy", "wz"};
-  const std::vector<std::string> k_hw_elbow_command_names{"joint_3_position", "joint_4_sign"};
+      "0", "1", "2",  "3",  "4",  "5",  "6",  "7",
+      "8", "9", "10", "11", "12", "13", "14", "15"};
+  const std::vector<std::string> k_hw_cartesian_velocities_names{
+      "vx", "vy", "vz", "wx", "wy", "wz"};
+  const std::vector<std::string> k_hw_elbow_command_names{"joint_3_position",
+                                                          "joint_4_sign"};
 
   const std::string k_joint_name{"joint"};
   const size_t k_number_of_joints{7};
 
-  const std::string k_cartesian_velocity_command_interface_name{"cartesian_velocity"};
-  const std::string k_cartesian_pose_command_interface_name{"cartesian_pose_command"};
+  const std::string k_cartesian_velocity_command_interface_name{
+      "cartesian_velocity"};
+  const std::string k_cartesian_pose_command_interface_name{
+      "cartesian_pose_command"};
   const std::string k_elbow_command_interface_name{"elbow_command"};
 };
 
 INSTANTIATE_TEST_SUITE_P(
-    DianaCartesianCommandTest,
-    DianaCartesianCommandInterfaceTest,
-    ::testing::Values(std::make_tuple(std::vector<std::string>{"vx", "vy", "vz", "wx", "wy", "wz"},
-                                      "cartesian_velocity"),
-                      std::make_tuple(std::vector<std::string>{"0", "1", "2", "3", "4", "5", "6",
-                                                               "7", "8", "9", "10", "11", "12",
-                                                               "13", "14", "15"},
-                                      "cartesian_pose_command"),
-                      std::make_tuple(std::vector<std::string>{"joint_3_position", "joint_4_sign"},
-                                      "elbow_command")));
+    DianaCartesianCommandTest, DianaCartesianCommandInterfaceTest,
+    ::testing::Values(
+        std::make_tuple(std::vector<std::string>{"vx", "vy", "vz", "wx", "wy",
+                                                 "wz"},
+                        "cartesian_velocity"),
+        std::make_tuple(std::vector<std::string>{"0", "1", "2", "3", "4", "5",
+                                                 "6", "7", "8", "9", "10", "11",
+                                                 "12", "13", "14", "15"},
+                        "cartesian_pose_command"),
+        std::make_tuple(std::vector<std::string>{"joint_3_position",
+                                                 "joint_4_sign"},
+                        "elbow_command")));

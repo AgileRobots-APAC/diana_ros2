@@ -40,8 +40,8 @@ class DianaSemanticComponentInterface {
    * to 0.
    */
   explicit DianaSemanticComponentInterface(const std::string& name,
-                                           size_t state_interface_size = 0,
-                                           size_t command_interface_size = 0);
+                                            size_t state_interface_size = 0,
+                                            size_t command_interface_size = 0);
   DianaSemanticComponentInterface(const DianaSemanticComponentInterface&) = delete;
   DianaSemanticComponentInterface& operator=(DianaSemanticComponentInterface const&) = delete;
   DianaSemanticComponentInterface(DianaSemanticComponentInterface&&) = default;

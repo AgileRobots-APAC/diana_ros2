@@ -17,10 +17,11 @@
 
 #include <future>
 #include <memory>
+#include <string>
 
-#include <diana_msgs/action/error_recovery.hpp>
 #include "diana_hardware/robot.hpp"
 #include "franka/exception.h"
+#include <diana_msgs/action/error_recovery.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
@@ -31,18 +32,22 @@ namespace diana_hardware {
  * Node implementing the action server for diana hardware related capabilities.
  */
 class ActionServer : public rclcpp::Node {
- public:
+public:
   /**
    * @brief Construct the diana ActionServer
    *
    * @param options rclcpp::NodeOptions Options for the ROS 2 node
    * @param robot std::shared_ptr<Robot> The robot backend
+   * @param robot_prefix Prefix for the robot (e.g. "left_"). Used to derive the
+   * node namespace.
    */
-  ActionServer(const rclcpp::NodeOptions& options, std::shared_ptr<Robot> robot);
+  ActionServer(const rclcpp::NodeOptions &options, std::shared_ptr<Robot> robot,
+               const std::string &robot_prefix = "");
 
- private:
+private:
   std::shared_ptr<Robot> robot_;
-  rclcpp_action::Server<diana_msgs::action::ErrorRecovery>::SharedPtr error_recovery_action_server_;
+  rclcpp_action::Server<diana_msgs::action::ErrorRecovery>::SharedPtr
+      error_recovery_action_server_;
 
   std::mutex motion_id_mutex_;
 
@@ -51,9 +56,10 @@ class ActionServer : public rclcpp::Node {
    *
    * @param goal_handle The goal handle for the error recovery action
    */
-  auto errorRecoveryAction(
-      const std::shared_ptr<rclcpp_action::ServerGoalHandle<diana_msgs::action::ErrorRecovery>>&
-          goal_handle) -> void;
+  auto
+  errorRecoveryAction(const std::shared_ptr<rclcpp_action::ServerGoalHandle<
+                          diana_msgs::action::ErrorRecovery>> &goal_handle)
+      -> void;
 };
 
-}  // namespace diana_hardware
+} // namespace diana_hardware

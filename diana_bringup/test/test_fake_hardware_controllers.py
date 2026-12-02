@@ -1,5 +1,5 @@
-# Copyright (c) 2026 Franka Robotics GmbH
-# Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+#  Copyright (c) 2026 Franka Robotics GmbH
+#  Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -14,6 +14,12 @@
 #  limitations under the License.
 
 """Fake-hardware integration test for Diana single-arm configuration."""
+# Tests controller lifecycle with use_fake_hardware:=true.
+# CONTROLLERS_TO_ACTIVATE: effort-only, can fully activate with
+# mock_components.
+# CONTROLLERS_TO_LOAD_ONLY: need Diana GPIO, can only load without
+# real hardware.
+
 from pathlib import Path
 import time
 import unittest
@@ -51,7 +57,7 @@ CONTROLLERS_TO_LOAD_ONLY = [
     'joint_velocity_example_controller',
     'cartesian_pose_example_controller',
     'cartesian_velocity_example_controller',
-    'cartesian_elbow_example_controller',
+    'cartesian_pose_elbow_example_controller',
     'cartesian_orientation_example_controller',
     'elbow_example_controller',
 ]
@@ -61,7 +67,6 @@ def _load_test_config(config_name):
     config_path = Path(__file__).resolve().parent / 'config' / config_name
     with config_path.open(encoding='utf-8') as config_file:
         return yaml.safe_load(config_file)
-
 
 TEST_CONFIG_NAME = 'test_fake_hardware_diana.config.yaml'
 TEST_ROBOT_LIST = [
@@ -78,7 +83,6 @@ if not TEST_ROBOT_LIST:
         f'{TEST_CONFIG_NAME}: no fake-hardware robot entries found '
         '(need use_fake_hardware="true" and load_gripper="false")'
     )
-
 
 class TestFakeHardwareControllers(FakeHardwareTestBase):
     """Test controller lifecycle with fake hardware (Diana single arm)."""
@@ -212,6 +216,7 @@ def generate_test_description(test_robot_config):
     config = _load_test_config(
         TEST_CONFIG_NAME
     )[test_robot_config]
+
 
     diana_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(

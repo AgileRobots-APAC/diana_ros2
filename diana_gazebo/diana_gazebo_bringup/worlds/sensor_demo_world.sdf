@@ -1,9 +1,8 @@
 <?xml version="1.0" ?>
 <!--
-  Sensor demo world for the Mobile FR3 Duo.
+  Sensor demo world for the fixed Diana Duo.
   12 x 12 m enclosed room with coloured obstacles at varying
-  heights and distances so cameras, lidars and IMU all have
-  meaningful data to look at.
+  heights and distances for camera sensor simulation.
 
   Robot spawns at the origin facing +x.
 -->
@@ -17,10 +16,6 @@
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
     </physics>
-    <!-- Normal gravity for mobile base traction.  Arm models are embedded
-         directly in the world SDF (not dynamically spawned) so their
-         per-link <gravity>false</gravity> overrides are respected. -->
-    <gravity>0 0 -9.8</gravity>
 
     <!-- ================================================================ -->
     <!-- SYSTEM PLUGINS                                                    -->
@@ -33,7 +28,7 @@
             name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-contact-system"
             name="gz::sim::systems::Contact"/>
-    <!-- Camera and lidar rendering -->
+    <!-- Camera rendering -->
     <plugin filename="gz-sim-sensors-system"
             name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>

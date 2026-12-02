@@ -11,6 +11,12 @@
             The joint impedance example controller moves joint 4 and 5 in a very compliant periodic movement.
         </description>
     </class>
+    <class name="diana_example_controllers/DianaDuoJointImpedanceExampleController"
+           type="diana_example_controllers::DianaDuoJointImpedanceExampleController" base_class_type="controller_interface::ControllerInterface">
+        <description>
+            Diana Duo joint impedance example controller moves joint 4 and 5 in a very compliant periodic movement for dual-arm setups.
+        </description>
+    </class>
     <class name="diana_example_controllers/JointVelocityExampleController"
            type="diana_example_controllers::JointVelocityExampleController" base_class_type="controller_interface::ControllerInterface">
         <description>
@@ -35,8 +41,8 @@
             The cartesian pose example controller commands to translation on x and z components.
         </description>
     </class>
-    <class name="diana_example_controllers/JointImpedanceWithIKExampleController"
-        type="diana_example_controllers::JointImpedanceWithIKExampleController" base_class_type="controller_interface::ControllerInterface">
+        <class name="diana_example_controllers/JointImpedanceWithIKExampleController"
+           type="diana_example_controllers::JointImpedanceWithIKExampleController" base_class_type="controller_interface::ControllerInterface">
         <description>
             The joint impedance using inverse kinematics from moveit-OrocosKDL(LMA-ik) and commands torques based on joint impedance control law.
         </description>
@@ -62,13 +68,19 @@
     <class name="diana_example_controllers/MoveToStartExampleController"
            type="diana_example_controllers::MoveToStartExampleController" base_class_type="controller_interface::ControllerInterface">
         <description>
-            The move to start example controller moves a Diana3, Diana7 or Diana7G2 robot into its default pose.
+            The move to start example controller moves the robot into default pose.
         </description>
     </class>
     <class name="diana_example_controllers/ModelExampleController"
            type="diana_example_controllers::ModelExampleController" base_class_type="controller_interface::ControllerInterface">
         <description>
-            The diana model example controller evaluates and prints the dynamic model of Diana series robots.
+            The franka model example controller evaluates and prints the dynamic model ofFranka Robotics Robots.
+        </description>
+    </class>
+    <class name="diana_example_controllers/CartesianImpedanceExampleController"
+           type="diana_example_controllers::CartesianImpedanceExampleController" base_class_type="controller_interface::ControllerInterface">
+        <description>
+            The Cartesian impedance example controller implements impedance control in Cartesian space with an internal periodic demo motion.
         </description>
     </class>
 

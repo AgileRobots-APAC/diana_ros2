@@ -34,6 +34,8 @@ const std::string k_robot_type{"diana3"};
 const size_t k_number_of_joints{7};
 const double k_EPS{1e-5};
 
+
+
 /**
  * Gets the path to a directory the given file is in
  * @param path A file path

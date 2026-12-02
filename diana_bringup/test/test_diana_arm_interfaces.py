@@ -1,5 +1,5 @@
-# Copyright (c) 2025 Franka Robotics GmbH
-# Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+#  Copyright (c) 2026 Franka Robotics GmbH
+#  Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -41,7 +41,7 @@ def load_diana_arm(robot_type: str, **extra_mappings) -> list:
     """Expand diana_arm wrapper and return parsed hardware components."""
     mappings = {'robot_type': robot_type}
     mappings.update(extra_mappings)
-    urdf = expand_wrapper_urdf(get_bringup_wrapper('diana_arm.urdf.xacro'), mappings)
+    urdf = expand_wrapper_urdf(get_bringup_wrapper('diana.urdf.xacro'), mappings)
     return parse_hardware_components(urdf)
 
 
@@ -50,7 +50,7 @@ def load_diana_arm_gazebo(robot_type: str, **extra_mappings) -> list:
     mappings = {'robot_type': robot_type}
     mappings.update(extra_mappings)
     urdf = expand_wrapper_urdf(
-        get_gazebo_bringup_wrapper('diana_arm.gazebo.xacro'), mappings
+        get_gazebo_bringup_wrapper('diana.gazebo.urdf.xacro'), mappings
     )
     return parse_hardware_components(urdf)
 
@@ -67,7 +67,7 @@ class TestDianaArmJointInterfaces:
     @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
     def test_seven_joints_with_position_velocity_effort_commands(self, robot_type):
         """Real hardware exposes position, velocity, and effort commands on all 7 joints."""
-        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         assert len(components) == 1, f'Expected 1 hardware component, got {len(components)}'
 
         component = components[0]
@@ -89,7 +89,7 @@ class TestDianaArmJointInterfaces:
     @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
     def test_seven_joints_with_position_velocity_effort_states(self, robot_type):
         """Each joint exposes position, velocity, and effort state interfaces for feedback."""
-        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         component = components[0]
         arm_joints = [
             j for j in component.joints if f'{robot_type}_joint' in j.name
@@ -117,7 +117,7 @@ class TestDianaArmGpioInterfaces:
     @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
     def test_six_cartesian_velocity_command_interfaces(self, robot_type):
         """6 cartesian_velocity GPIO command interfaces with indices 0-5."""
-        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         component = components[0]
 
         cv_gpios = get_gpio_command_interfaces(component, 'cartesian_velocity')
@@ -134,7 +134,7 @@ class TestDianaArmGpioInterfaces:
     @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
     def test_two_elbow_command_interfaces(self, robot_type):
         """2 elbow_command GPIO command interfaces with indices 0-1."""
-        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         component = components[0]
 
         elbow_gpios = get_gpio_command_interfaces(component, 'elbow_command')
@@ -151,7 +151,7 @@ class TestDianaArmGpioInterfaces:
     @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
     def test_sixteen_cartesian_pose_command_interfaces(self, robot_type):
         """16 cartesian_pose_command GPIO command interfaces (4x4 homogeneous transform)."""
-        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         component = components[0]
 
         pose_gpios = get_gpio_command_interfaces(component, 'cartesian_pose_command')
@@ -173,9 +173,9 @@ class TestDianaArmEffortGating:
 
     def test_effort_present_for_real_hardware(self):
         """Real hardware includes effort command interface on all joints."""
-        components = load_diana_arm('diana3', robot_ip='192.168.1.1')
+        components = load_diana_arm('diana7', robot_ip='192.168.10.75')
         component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+        arm_joints = [j for j in component.joints if 'diana7_joint' in j.name]
 
         for joint in arm_joints:
             cmd_names = {ci.name for ci in joint.command_interfaces}
@@ -186,10 +186,9 @@ class TestDianaArmEffortGating:
 
     def test_effort_absent_in_gazebo_without_gazebo_effort(self):
         """Gazebo without gazebo_effort omits effort to prevent invalid torque commands."""
-        # No end effector: diana_gripper is not migrated into diana_ros2 yet.
-        components = load_diana_arm_gazebo('diana3', gazebo_effort='false')
+        components = load_diana_arm_gazebo('diana7', hand='true', gazebo_effort='false')
         component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+        arm_joints = [j for j in component.joints if 'diana7_joint' in j.name]
 
         for joint in arm_joints:
             cmd_names = {ci.name for ci in joint.command_interfaces}
@@ -200,10 +199,9 @@ class TestDianaArmEffortGating:
 
     def test_effort_present_in_gazebo_with_gazebo_effort(self):
         """Gazebo with gazebo_effort=true enables effort for torque-capable simulation."""
-        # No end effector: diana_gripper is not migrated into diana_ros2 yet.
-        components = load_diana_arm_gazebo('diana3', gazebo_effort='true')
+        components = load_diana_arm_gazebo('diana7', hand='true', gazebo_effort='true')
         component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+        arm_joints = [j for j in component.joints if 'diana7_joint' in j.name]
 
         for joint in arm_joints:
             cmd_names = {ci.name for ci in joint.command_interfaces}

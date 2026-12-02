@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<!-- Copyright (c) 2026 Franka Robotics GmbH
+     Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+         http://www.apache.org/licenses/LICENSE-2.0 -->
+
+<!--
+  Gazebo entry point for the Diana Duo (without sensors).
+-->
+
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="diana_duo_gazebo">
+
+  <!-- Declare robot_types before resolving the description entry point. -->
+  <xacro:arg name="robot_types" default="['diana3','diana3']"/>
+  <xacro:property name="robot_types_list" value="${$(arg robot_types)}"/>
+  <xacro:property name="duo_description_type" value="${robot_types_list[0] + '_duo'}"/>
+
+  <!-- Gazebo-specific overrides of the description's shared args. Declared before the
+       description entry point is included so they win over its defaults: Gazebo attaches
+       the duo to the world frame and suppresses the self-collision capsule geometry. -->
+  <xacro:arg name="base_mount"                      default="world"/>
+  <xacro:arg name="include_self_collision_geometry" default="false"/>
+
+  <!-- Effort command interfaces for the Gazebo hardware plugin (Gazebo-only). -->
+  <xacro:arg name="gazebo" default="true"/>
+  <xacro:arg name="gazebo_effort" default="false"/>
+  <xacro:arg name="connected_to" default="world" />
+
+  <!-- ================================================================ -->
+  <!-- Macro includes                                                    -->
+  <!-- ================================================================ -->
+  <!-- Base robot: declares the shared args, attaches to base_mount and calls the duo
+       macro with empty extras. -->
+  <xacro:include filename="$(find diana_description)/robots/${duo_description_type}/${duo_description_type}.urdf.xacro"/>
+  <!-- Unified ros2_control for gazebo (both arms in one block) + gazebo overlay macro -->
+  <xacro:include filename="$(find diana_gazebo_bringup)/urdf/diana_duo.ros2_control.xacro"/>
+  <!-- Gazebo hardware-plugin block + gz_ros2_control system (owned by diana_gazebo_bringup) -->
+  <xacro:include filename="$(find diana_gazebo_bringup)/urdf/diana_gazebo_hardware_plugins.xacro"/>
+  <!-- Gazebo contact property macros -->
+  <xacro:include filename="$(find diana_gazebo_bringup)/urdf/diana_gazebo_contact_properties.xacro"/>
+  
+  <!-- ================================================================ -->
+  <!-- World link definition                                            -->
+  <!-- ================================================================ -->
+  <xacro:if value="${base_mount_str == 'world'}">
+    <link name="world"/>
+  </xacro:if>
+
+  <!-- ================================================================ -->
+  <!-- Gazebo overlay: contact properties + unified ros2_control + system     -->
+  <!-- ================================================================ -->
+  <xacro:diana_duo_gazebo_composition>
+    <sensor_layer/>
+  </xacro:diana_duo_gazebo_composition>
+
+</robot>

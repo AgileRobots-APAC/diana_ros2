@@ -1,4 +1,4 @@
-TEST_ROBOT_0:  
+TEST_ROBOT_0:
   robot_type: "diana3"
   arm_prefix: ""
   fake_sensor_commands: "false"
@@ -6,5 +6,5 @@ TEST_ROBOT_0:
   load_gripper: "false"
   namespace: ""
   robot_ip: ""
-  use_fake_hardware: "false"
-  use_rviz: "true"
+  use_fake_hardware: "true"
+  use_rviz: "false"

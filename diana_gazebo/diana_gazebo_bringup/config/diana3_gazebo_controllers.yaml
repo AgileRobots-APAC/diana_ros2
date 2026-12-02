@@ -3,6 +3,9 @@
     ros__parameters:
       update_rate: 1000  # Hz
 
+      diana3_arm_controller:
+        type: joint_trajectory_controller/JointTrajectoryController
+
       joint_position_example_controller:
         type: diana_example_controllers/JointPositionExampleController
 
@@ -58,3 +61,26 @@
     ros__parameters:
       robot_type: 'diana3'
       arm_prefix: ''
+
+  gravity_compensation_example_controller:
+    ros__parameters:
+      robot_type: "diana3"
+      arm_prefix: ""
+
+  cartesian_impedance_example_controller:
+    ros__parameters:
+      robot_type: "diana3"
+      arm_prefix: ""
+
+  diana3_arm_controller:
+    ros__parameters:
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      joints:
+        - diana3_joint1
+        - diana3_joint2
+        - diana3_joint3
+        - diana3_joint4
+        - diana3_joint5
+        - diana3_joint6
+        - diana3_joint7

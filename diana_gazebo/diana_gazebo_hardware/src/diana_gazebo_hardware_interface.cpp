@@ -65,17 +65,18 @@ constexpr char kPrefixParam[] = "prefix";
 constexpr char kRobotModelInterfaceName[] = "robot_model";
 constexpr char kRobotStateInterfaceName[] = "robot_state";
 
-// Cartesian pose state interface consumed by diana_semantic_components::
-// DianaCartesianPoseInterface, which claims prefix_ + <i> + "/cartesian_pose_state"
-// for i in [0, 16) - the 16 column-major elements of O_T_EE. Mirrors diana_hardware's
-// k_HW_IF_CARTESIAN_POSE_STATE so a cartesian-pose controller claims them identically.
+// Cartesian pose state interface name and element count, mirroring diana_hardware's
+// k_HW_IF_CARTESIAN_POSE_STATE. DianaCartesianPoseInterface (used by the Cartesian
+// pose/impedance controllers) claims 16 "<i>/cartesian_pose_state" interfaces carrying
+// a column-major 4x4 O_T_EE pose.
 constexpr char kCartesianPoseStateInterfaceName[] = "cartesian_pose_state";
+constexpr std::size_t kCartesianPoseSize = 16;
 
 // Force/torque sensor frame suffix and the six interface names a name-constructed
 // semantic_components::ForceTorqueSensor requests, in its fixed order (force x/y/z,
 // torque x/y/z). Verified against controller_interface/semantic_components/
 // force_torque_sensor.hpp. The full interface prefix is prefix_ + robot_type_ + suffix
-// (e.g. "fr3_tcp"), matching gravity_compensation_example_controller's
+// (e.g. "diana7_tcp"), matching gravity_compensation_example_controller's
 // arm_prefix_ + robot_type_ + "_tcp".
 constexpr char kForceTorqueSensorSuffix[] = "_tcp";
 constexpr std::array<const char*, 6> kForceTorqueInterfaceNames{"force.x",  "force.y",  "force.z",
@@ -92,9 +93,17 @@ constexpr std::array<double, 16> kIdentityPose{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
 constexpr double kExternalTorqueCutoffHz = 5.0;
 constexpr double kGravityAcceleration = 9.81;
 
+// Robot types that describe a multi-arm platform rather than a single 7-DOF arm.
+// diana_description ships an xacro for these (so the model path exists), but they
+// cannot be built into a single franka::Model. Their model-build failure is an
+// expected, benign degradation - logged as a WARN, not an ERROR.
+auto isMultiArmRobotType(const std::string& robot_type) -> bool {
+  return robot_type == "diana_duo" || robot_type.find("duo") != std::string::npos;
+}
+
 // Generates a clean, un-prefixed robot URDF (links link0..link8, joints joint1..7)
 // from diana_description's xacro. libfranka's franka::Model hardcodes the last arm
-// link name "link8", so it rejects the prefixed simulation URDF (e.g. "fr3_link8").
+// link name "link8", so it rejects the prefixed simulation URDF (e.g. "diana7_link8").
 // The model description is therefore decoupled from the ros2_control joint names,
 // exactly as on real hardware: the prefixed simulation URDF stays in use for
 // gz_ros2_control joint binding and for the gravity model, while franka::Model is
@@ -154,7 +163,7 @@ auto DianaGazeboHardwareInterface::initSim(rclcpp::Node::SharedPtr& model_nh,
                                            std::map<std::string, sim::Entity>& joints,
                                            const hardware_interface::HardwareInfo& hardware_info,
                                            sim::EntityComponentManager& ecm,
-                                           int& update_rate) -> bool {
+                                           unsigned int update_rate) -> bool {
   ecm_ = &ecm;
   model_node_ = model_nh;
 
@@ -184,7 +193,7 @@ auto DianaGazeboHardwareInterface::initSim(rclcpp::Node::SharedPtr& model_nh,
   try {
     initRobotModel(hardware_info);
   } catch (const std::exception& exception) {
-    RCLCPP_ERROR(model_nh->get_logger(), "Failed to build the diana robot model: %s",
+    RCLCPP_ERROR(model_nh->get_logger(), "Failed to build the Diana robot model with libfranka: %s",
                  exception.what());
     return false;
   }
@@ -249,7 +258,7 @@ auto DianaGazeboHardwareInterface::initRobotModel(
   prefix_ = (prefix_iterator != hardware_info.hardware_parameters.end()) ? prefix_iterator->second
                                                                          : std::string{};
 
-  // The robot_model / robot_state / force-torque export is a single-arm (fr3-type)
+  // The robot_model / robot_state / force-torque export is a single-arm (diana7-type)
   // feature: it needs a <robot_type>.urdf.xacro from diana_description that yields a
   // single 7-DOF franka::Model. franka::Model also requires the un-prefixed link names
   // it hardcodes (link0..link8), so it is built from a separately generated clean URDF
@@ -257,12 +266,14 @@ auto DianaGazeboHardwareInterface::initRobotModel(
   // in use for gz_ros2_control joint binding). libfranka builds the Pinocchio model
   // fully offline; no robot needed.
   //
-  // Two failure modes are deliberately split:
-  //   * The dual-arm mobile platform has no single-arm <robot_type>.urdf.xacro at all.
-  //     That is by design: the decorator degrades to gravity compensation + plain
-  //     GazeboSimSystem passthrough and exports no model/robot_state/force-torque
-  //     interfaces. This is a calm WARN, not an error.
-  //   * The xacro IS present (a single-arm robot) but generation or the franka::Model
+  // Three degradation cases are deliberately split:
+  //   * A multi-arm robot_type (e.g. diana7_duo): diana_description ships its xacro, so
+  //     the model path exists, but it cannot be built into a single 7-DOF franka::Model.
+  //     This is an expected, benign degradation: the decorator falls back to gravity
+  //     compensation + plain GazeboSimSystem passthrough and exports no model/robot_state/
+  //     force-torque interfaces. Logged as a calm WARN, not an error.
+  //   * No <robot_type>.urdf.xacro at all: the decorator degrades the same way. Also a WARN.
+  //   * The xacro IS present for a single-arm robot but generation or the franka::Model
   //     build fails - or diana_description is not even on the share path. Those are
   //     genuine misconfigurations that silently strip the model interfaces and make
   //     model_example_controller fail to activate later with a misleading "interface not
@@ -274,7 +285,7 @@ auto DianaGazeboHardwareInterface::initRobotModel(
     // diana_description is not on the share path at all - an environment error, not the
     // benign dual-arm case.
     model_available_ = false;
-    diana_model_.reset();
+    franka_model_.reset();
     hw_model_.reset();
     hw_model_ptr_ = nullptr;
     RCLCPP_ERROR(model_node_->get_logger(),
@@ -287,16 +298,22 @@ auto DianaGazeboHardwareInterface::initRobotModel(
   const bool xacro_present = std::filesystem::exists(xacro_path);
   try {
     const std::string model_urdf = generateModelUrdf(robot_type_);
-    diana_model_ = std::make_unique<franka::Model>(model_urdf);
-    hw_model_ = std::make_unique<diana_hardware::Model>(diana_model_.get());
+    franka_model_ = std::make_unique<franka::Model>(model_urdf);
+    hw_model_ = std::make_unique<diana_hardware::Model>(franka_model_.get());
     hw_model_ptr_ = hw_model_.get();
     model_available_ = true;
   } catch (const std::exception& exception) {
     model_available_ = false;
-    diana_model_.reset();
+    franka_model_.reset();
     hw_model_.reset();
     hw_model_ptr_ = nullptr;
-    if (xacro_present) {
+    if (xacro_present && isMultiArmRobotType(robot_type_)) {
+      RCLCPP_WARN(model_node_->get_logger(),
+                  "Multi-arm robot_type '%s' is not supported by this single-arm Gazebo hardware "
+                  "interface (%s) - robot_model/robot_state/force-torque interfaces will not be "
+                  "exported; gravity compensation and joint control are unaffected.",
+                  robot_type_.c_str(), exception.what());
+    } else if (xacro_present) {
       RCLCPP_ERROR(model_node_->get_logger(),
                    "Model URDF for robot_type '%s' exists at '%s' but the model build failed "
                    "(%s) - robot_model/robot_state/force-torque interfaces will not be exported; "
@@ -354,7 +371,7 @@ auto DianaGazeboHardwareInterface::export_state_interfaces()
   state_interfaces.emplace_back(hardware_interface::StateInterface(
       prefix_ + robot_type_, kRobotStateInterfaceName,
       reinterpret_cast<double*>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-          &rt_robot_state_buffer_ptr_)));
+          &robot_state_box_ptr_)));
   state_interfaces.emplace_back(hardware_interface::StateInterface(
       prefix_ + robot_type_, kRobotModelInterfaceName,
       reinterpret_cast<double*>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -362,19 +379,19 @@ auto DianaGazeboHardwareInterface::export_state_interfaces()
 
   // Force/torque sensor state interfaces requested by a name-constructed
   // semantic_components::ForceTorqueSensor (e.g. gravity_compensation_example_controller).
-  // Real diana_hardware does not export these, so this is a simulation-specific
-  // addition; the values stay zero (the simulation estimates no external wrench).
+  // Export estimated TCP wrench state interfaces,
+  // matching the interfaces provided by the real DianaHardwareInterface.
   const std::string force_torque_sensor_name = prefix_ + robot_type_ + kForceTorqueSensorSuffix;
   for (std::size_t i = 0; i < kForceTorqueInterfaceNames.size(); ++i) {
     state_interfaces.emplace_back(hardware_interface::StateInterface(
         force_torque_sensor_name, kForceTorqueInterfaceNames[i], &tcp_wrench_[i]));
   }
 
-  // Cartesian pose state interface: the 16 column-major elements of the synthetic
-  // O_T_EE pose, named prefix_ + <i> + "/cartesian_pose_state" to match
-  // diana_hardware so a DianaCartesianPoseInterface (e.g. the cartesian impedance
-  // controller) claims them identically. Refreshed from the model each read() cycle.
-  for (std::size_t i = 0; i < cartesian_pose_state_.size(); ++i) {
+  // Cartesian pose state interfaces claimed by DianaCartesianPoseInterface, named
+  // "<prefix><i>/cartesian_pose_state" exactly as diana_hardware exports them so the
+  // Cartesian pose/impedance controllers claim them identically. The 16 values carry the
+  // column-major 4x4 synthetic O_T_EE, refreshed each read() in updateRobotState().
+  for (std::size_t i = 0; i < kCartesianPoseSize; ++i) {
     state_interfaces.emplace_back(hardware_interface::StateInterface(
         prefix_ + std::to_string(i), kCartesianPoseStateInterfaceName, &cartesian_pose_state_[i]));
   }
@@ -474,8 +491,8 @@ auto DianaGazeboHardwareInterface::updateRobotState(const rclcpp::Time& time,
   // torque of a gravity-loaded arm and stays clean of finite-diff noise. The raw
   // measured (transmitted) torque is read separately in estimateExternalWrench()
   // for the contact residual.
-  const std::array<double, 7> gravity_torque = diana_model_->gravity(robot_state);
-  const std::array<double, 7> coriolis_torque = diana_model_->coriolis(robot_state);
+  const std::array<double, 7> gravity_torque = franka_model_->gravity(robot_state);
+  const std::array<double, 7> coriolis_torque = franka_model_->coriolis(robot_state);
   for (std::size_t i = 0; i < robot_state.tau_J.size(); ++i) {
     robot_state.tau_J[i] = gravity_torque[i] + coriolis_torque[i];
   }
@@ -485,11 +502,9 @@ auto DianaGazeboHardwareInterface::updateRobotState(const rclcpp::Time& time,
   robot_state.dtheta = robot_state.dq;
 
   // Cartesian end-effector pose and velocity from the model.
-  robot_state.O_T_EE = diana_model_->pose(franka::Frame::kEndEffector, robot_state.q,
-                                          robot_state.F_T_EE, robot_state.EE_T_K);
-  // Publish the same synthetic pose on the cartesian_pose_state interfaces.
-  cartesian_pose_state_ = robot_state.O_T_EE;
-  const std::array<double, 42> zero_jacobian = diana_model_->zeroJacobian(
+  robot_state.O_T_EE = franka_model_->pose(franka::Frame::kEndEffector, robot_state.q,
+                                           robot_state.F_T_EE, robot_state.EE_T_K);
+  const std::array<double, 42> zero_jacobian = franka_model_->zeroJacobian(
       franka::Frame::kEndEffector, robot_state.q, robot_state.F_T_EE, robot_state.EE_T_K);
   std::array<double, 6> cartesian_velocity{};
   for (std::size_t row = 0; row < cartesian_velocity.size(); ++row) {
@@ -524,7 +539,10 @@ auto DianaGazeboHardwareInterface::updateRobotState(const rclcpp::Time& time,
   robot_state.time =
       franka::Duration(static_cast<uint64_t>(time.nanoseconds() / kNanosecondsPerMillisecond));
 
-  rt_robot_state_buffer_.writeFromNonRT(robot_state);
+  // Refresh the exported cartesian_pose_state interfaces from the synthetic pose.
+  cartesian_pose_state_ = robot_state.O_T_EE;
+
+  robot_state_box_.set(robot_state);
 }
 
 auto DianaGazeboHardwareInterface::estimateExternalWrench(
@@ -565,7 +583,7 @@ auto DianaGazeboHardwareInterface::estimateExternalWrench(
   prev_dq_ = robot_state.dq;
   prev_dq_valid_ = true;
 
-  const std::array<double, 49> mass_matrix = diana_model_->mass(robot_state);
+  const std::array<double, 49> mass_matrix = franka_model_->mass(robot_state);
 
   // Residual: tau_ext = tau_measured - gravity - coriolis - M*ddq. tau_measured is
   // already in libfranka's tau_J sign (JointTransmittedWrench projected on the axis),
@@ -589,11 +607,10 @@ auto DianaGazeboHardwareInterface::estimateExternalWrench(
   }
 
   // Map the filtered residual to a base-frame wrench via the Jacobian-transpose
-  // pseudo-inverse: least-squares solution of J^T * F = tau_ext. The measured external
-  // wrench follows the reaction convention: it opposes the applied load, so a contact
-  // pushing the flange +x reads a measured -x (push +x -> read -x) on every reported
-  // external-wrench field. At rest the residual is ~0, so the rest baseline is
-  // unaffected.
+  // pseudo-inverse: least-squares solution of J^T * F = tau_ext. The reported external
+  // wrench uses the reaction-sign convention: it opposes the applied external force, so a
+  // contact pushing the flange +x reads a measured external force of -x. At rest the
+  // residual is ~0, so the rest baseline is unaffected.
   //
   // wrench_solver_ is a member: .compute() reuses its decomposition storage every cycle
   // instead of allocating a fresh CompleteOrthogonalDecomposition workspace per call.
@@ -606,25 +623,26 @@ auto DianaGazeboHardwareInterface::estimateExternalWrench(
     robot_state.tau_ext_hat_filtered[i] = -tau_ext_filtered_[i];
   }
 
-  // external_wrench_ is expressed in the base frame O, which is exactly O_F_ext_hat_K
-  // (reaction convention: push +x -> read -x). K_F_ext_hat_K must instead be expressed
-  // in the stiffness frame K. With an identity tool K coincides with the flange EE, but
-  // the EE orientation still differs from the base, so rotate force (0:3) and torque
-  // (3:6) separately by O_R_EE^T (the transpose of the base->EE rotation taken from the
-  // synthetic O_T_EE). tcp_wrench_ carries the same stiffness-frame wrench read by
-  // semantic_components::ForceTorqueSensor.
-  const Eigen::Map<const Eigen::Matrix<double, 4, 4>> ee_pose(robot_state.O_T_EE.data());
-  const Eigen::Matrix3d stiffness_from_base = ee_pose.block<3, 3>(0, 0).transpose();
-  const Eigen::Vector3d force_stiffness = stiffness_from_base * external_wrench_.head<3>();
-  const Eigen::Vector3d torque_stiffness = stiffness_from_base * external_wrench_.tail<3>();
-  for (std::size_t i = 0; i < 6; ++i) {
-    robot_state.O_F_ext_hat_K[i] = external_wrench_[static_cast<int>(i)];
-  }
+  // external_wrench_ is the reported external wrench in the base frame O (O_F_ext_hat_K),
+  // using the reaction-sign convention: a push in +x is reported as a measured external
+  // force of -x. K_F_ext_hat_K expresses the same wrench in the end-effector / stiffness
+  // frame K. With an identity tool K coincides with the flange EE, but the flange
+  // orientation differs from the base orientation at a non-trivial arm pose, so force and
+  // torque must each be rotated into K by O_R_EE^T. O_R_EE is the rotation block of the
+  // synthetic O_T_EE (column-major 4x4). tcp_wrench_ carries the same stiffness-frame
+  // wrench, since the TCP force/torque interfaces represent the wrench at the TCP.
+  const Eigen::Map<const Eigen::Matrix<double, 4, 4>> o_T_ee(robot_state.O_T_EE.data());
+  const Eigen::Matrix3d o_R_ee = o_T_ee.topLeftCorner<3, 3>();
+  const Eigen::Vector3d force_stiffness = o_R_ee.transpose() * external_wrench_.head<3>();
+  const Eigen::Vector3d torque_stiffness = o_R_ee.transpose() * external_wrench_.tail<3>();
   for (std::size_t i = 0; i < 3; ++i) {
-    robot_state.K_F_ext_hat_K[i] = force_stiffness[static_cast<int>(i)];
-    robot_state.K_F_ext_hat_K[i + 3] = torque_stiffness[static_cast<int>(i)];
-    tcp_wrench_[i] = force_stiffness[static_cast<int>(i)];
-    tcp_wrench_[i + 3] = torque_stiffness[static_cast<int>(i)];
+    const auto index = static_cast<int>(i);
+    robot_state.O_F_ext_hat_K[i] = external_wrench_[index];
+    robot_state.O_F_ext_hat_K[i + 3] = external_wrench_[index + 3];
+    robot_state.K_F_ext_hat_K[i] = force_stiffness[index];
+    robot_state.K_F_ext_hat_K[i + 3] = torque_stiffness[index];
+    tcp_wrench_[i] = force_stiffness[index];
+    tcp_wrench_[i + 3] = torque_stiffness[index];
   }
 }
 

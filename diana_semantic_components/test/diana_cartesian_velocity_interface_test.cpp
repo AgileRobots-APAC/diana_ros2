@@ -141,8 +141,8 @@ TEST_F(DianaCartesianVelocityTest,
                                              new_hw_cartesian_velocities[4],
                                              new_hw_cartesian_velocities[5]);
 
-  auto success_set_command = diana_cartesian_command_friend->setCommand(cartesian_linear_velocity,
-                                                                        cartesian_angular_velocity);
+  auto success_set_command = diana_cartesian_command_friend->setCommand(
+      cartesian_linear_velocity, cartesian_angular_velocity);
 
   ASSERT_TRUE(success_set_command);
 
@@ -167,7 +167,7 @@ TEST_F(
                                              new_hw_cartesian_velocities[5]);
 
   auto success = diana_cartesian_command_friend->setCommand(cartesian_linear_velocity,
-                                                            cartesian_angular_velocity);
+                                                             cartesian_angular_velocity);
 
   ASSERT_FALSE(success);
 
@@ -212,11 +212,12 @@ TEST_F(DianaCartesianVelocityTest,
   diana_cartesian_command_friend->assign_loaned_command_interfaces(temp_command_interfaces);
 
   auto success = diana_cartesian_command_friend->setCommand(cartesian_linear_velocity,
-                                                            cartesian_angular_velocity);
+                                                             cartesian_angular_velocity);
 
   ASSERT_FALSE(success);
 
   diana_cartesian_command_friend->release_interfaces();
+  temp_command_interfaces.clear();
 }
 
 TEST_F(DianaCartesianVelocityTest,

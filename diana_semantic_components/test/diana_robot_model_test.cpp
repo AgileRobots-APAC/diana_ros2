@@ -28,16 +28,17 @@ void DianaRobotModelTest::SetUp() {
   full_interface_names.reserve(size);
   full_interface_names.emplace_back(robot_name + "/" + diana_model_interface_name);
   full_interface_names.emplace_back(robot_name + "/" + diana_state_interface_name);
-  diana_robot_model_friend = std::make_unique<DianaRobotModelTestFriend>(
-      robot_name + "/" + diana_model_interface_name, robot_name + "/" + diana_state_interface_name);
+  diana_robot_model_friend =
+      std::make_unique<DianaRobotModelTestFriend>(robot_name + "/" + diana_model_interface_name,
+                                                   robot_name + "/" + diana_state_interface_name);
 }
 
 TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_coriolis_expect_one) {
   std::vector<std::string> interface_names = diana_robot_model_friend->get_state_interface_names();
   hardware_interface::StateInterface diana_hw_model{robot_name, diana_model_interface_name,
-                                                    reinterpret_cast<double*>(&model_address)};
+                                                     reinterpret_cast<double*>(&model_address)};
   hardware_interface::StateInterface diana_hw_state{
-      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_address)};
+      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_box_ptr)};
   std::vector<hardware_interface::LoanedStateInterface> temp_state_interfaces;
   temp_state_interfaces.reserve(size);
   temp_state_interfaces.emplace_back(diana_hw_state);
@@ -56,9 +57,9 @@ TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_cori
 TEST_F(DianaRobotModelTest, validate_state_names_and_size) {
   std::vector<std::string> interface_names = diana_robot_model_friend->get_state_interface_names();
   hardware_interface::StateInterface diana_hw_model{robot_name, diana_model_interface_name,
-                                                    reinterpret_cast<double*>(&model_address)};
+                                                     reinterpret_cast<double*>(&model_address)};
   hardware_interface::StateInterface diana_hw_state{
-      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_address)};
+      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_box_ptr)};
   std::vector<hardware_interface::LoanedStateInterface> temp_state_interfaces;
   temp_state_interfaces.reserve(size);
   temp_state_interfaces.emplace_back(diana_hw_state);
@@ -82,9 +83,9 @@ TEST_F(DianaRobotModelTest, validate_state_names_and_size) {
 TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_gravity_expect_one) {
   std::vector<std::string> interface_names = diana_robot_model_friend->get_state_interface_names();
   hardware_interface::StateInterface diana_hw_model{robot_name, diana_model_interface_name,
-                                                    reinterpret_cast<double*>(&model_address)};
+                                                     reinterpret_cast<double*>(&model_address)};
   hardware_interface::StateInterface diana_hw_state{
-      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_address)};
+      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_box_ptr)};
 
   std::vector<hardware_interface::LoanedStateInterface> temp_state_interfaces;
   temp_state_interfaces.reserve(size);
@@ -106,9 +107,9 @@ TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_grav
 TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_pose_expect_one) {
   std::vector<std::string> interface_names = diana_robot_model_friend->get_state_interface_names();
   hardware_interface::StateInterface diana_hw_model{robot_name, diana_model_interface_name,
-                                                    reinterpret_cast<double*>(&model_address)};
+                                                     reinterpret_cast<double*>(&model_address)};
   hardware_interface::StateInterface diana_hw_state{
-      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_address)};
+      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_box_ptr)};
 
   std::vector<hardware_interface::LoanedStateInterface> temp_state_interfaces;
   temp_state_interfaces.reserve(size);
@@ -130,9 +131,9 @@ TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_pose
 TEST_F(DianaRobotModelTest, given_diana_semantic_model_initialized_when_get_mass_expect_correct) {
   std::vector<std::string> interface_names = diana_robot_model_friend->get_state_interface_names();
   hardware_interface::StateInterface diana_hw_model{robot_name, diana_model_interface_name,
-                                                    reinterpret_cast<double*>(&model_address)};
+                                                     reinterpret_cast<double*>(&model_address)};
   hardware_interface::StateInterface diana_hw_state{
-      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_address)};
+      robot_name, diana_state_interface_name, reinterpret_cast<double*>(&robot_state_box_ptr)};
 
   std::vector<hardware_interface::LoanedStateInterface> temp_state_interfaces;
   temp_state_interfaces.reserve(size);

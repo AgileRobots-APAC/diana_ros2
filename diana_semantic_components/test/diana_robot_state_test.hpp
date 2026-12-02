@@ -21,9 +21,10 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <fstream>
+#include <realtime_tools/realtime_thread_safe_box.hpp>
 #include <sstream>
-#include "diana_semantic_components/diana_robot_state.hpp"
 #include "franka/robot_state.h"
+#include "diana_semantic_components/diana_robot_state.hpp"
 #include "gmock/gmock.h"
 
 // implementing and friending so we can access member variables
@@ -32,6 +33,7 @@ class DianaRobotStateTestFriend : public diana_semantic_components::DianaRobotSt
   FRIEND_TEST(DianaRobotStateTest,
               givenDianaSemanticStateInitialized_whenMessageReturnedExpectsCorrectValues);
   FRIEND_TEST(DianaRobotStateTest, robot_state_ptr_uncasted_correctly);
+  FRIEND_TEST(DianaRobotStateTest, a_null_state_box_fails_assignment);
 
  public:
   // Use generation of interface names
@@ -70,7 +72,8 @@ class DianaRobotStateTest : public ::testing::Test {
   const std::string robot_name = "diana3";
   const std::string diana_state_interface_name = "robot_state";
   franka::RobotState robot_state;
-  franka::RobotState* robot_state_address = &robot_state;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> robot_state_box;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState>* robot_state_box_ptr = &robot_state_box;
 
   std::array<double, 7> joint_angles = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
   std::array<double, 7> joint_velocities = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};

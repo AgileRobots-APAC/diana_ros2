@@ -16,6 +16,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "diana_hardware/robot.hpp"
 #include "franka/exception.h"
@@ -38,27 +39,30 @@
 namespace diana_hardware {
 
 class DianaParamServiceServer : public rclcpp::Node {
- public:
-  DianaParamServiceServer(const rclcpp::NodeOptions& options, std::shared_ptr<Robot> robot);
+public:
+  DianaParamServiceServer(const rclcpp::NodeOptions &options,
+                          std::shared_ptr<Robot> robot,
+                          const std::string &robot_prefix = "");
 
- private:
+private:
   /**
    * @brief generic templated param setter function
    *
-   * @param param_setter_function: std::function<void(request_type)> makes the call to the robot
-   * class which take the request type
+   * @param param_setter_function: std::function<void(request_type)> makes the
+   * call to the robot class which take the request type
    * @param request diana_msgs::srv set parameter request type
    * @param response diana_msgs::srv set parameter response type
    */
   template <typename request_type, typename response_type>
-  void setGenericRobotParam(const std::function<void(request_type)>& param_setter_function,
-                            const request_type& request,
-                            const response_type& response) {
+  void setGenericRobotParam(
+      const std::function<void(request_type)> &param_setter_function,
+      const request_type &request, const response_type &response) {
     try {
       param_setter_function(request);
       response->success = true;
-    } catch (const franka::Exception& e) {
-      RCLCPP_ERROR(this->get_logger(), "Exception during parameter setting: %s", e.what());
+    } catch (const franka::Exception &e) {
+      RCLCPP_ERROR(this->get_logger(), "Exception during parameter setting: %s",
+                   e.what());
       response->success = false;
       response->error = e.what();
     }
@@ -71,8 +75,8 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param response shared_ptr to setJointStiffness service msgs response
    */
   void setJointStiffnessCallback(
-      const diana_msgs::srv::SetJointStiffness::Request::SharedPtr& request,
-      const diana_msgs::srv::SetJointStiffness::Response::SharedPtr& response);
+      const diana_msgs::srv::SetJointStiffness::Request::SharedPtr &request,
+      const diana_msgs::srv::SetJointStiffness::Response::SharedPtr &response);
 
   /**
    * @brief Callback function for set_cartesian_stiffness service
@@ -81,8 +85,9 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param response shared_ptr to SetCartesianStiffness service msgs response
    */
   void setCartesianStiffnessCallback(
-      const diana_msgs::srv::SetCartesianStiffness::Request::SharedPtr& request,
-      const diana_msgs::srv::SetCartesianStiffness::Response::SharedPtr& response);
+      const diana_msgs::srv::SetCartesianStiffness::Request::SharedPtr &request,
+      const diana_msgs::srv::SetCartesianStiffness::Response::SharedPtr
+          &response);
 
   /**
    * @brief Callback function for set_cartesian_stiffness service
@@ -90,8 +95,9 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param request shared_ptr to SetCartesianStiffness service msgs request
    * @param response shared_ptr to SetCartesianStiffness service msgs response
    */
-  void setTCPFrameCallback(const diana_msgs::srv::SetTCPFrame::Request::SharedPtr& request,
-                           const diana_msgs::srv::SetTCPFrame::Response::SharedPtr& response);
+  void setTCPFrameCallback(
+      const diana_msgs::srv::SetTCPFrame::Request::SharedPtr &request,
+      const diana_msgs::srv::SetTCPFrame::Response::SharedPtr &response);
 
   /**
    * @brief Callback function for set_stiffness_frame service
@@ -100,28 +106,35 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param response shared_ptr to SetStiffnessFrame service msgs response
    */
   void setStiffnessFrameCallback(
-      const diana_msgs::srv::SetStiffnessFrame::Request::SharedPtr& request,
-      const diana_msgs::srv::SetStiffnessFrame::Response::SharedPtr& response);
+      const diana_msgs::srv::SetStiffnessFrame::Request::SharedPtr &request,
+      const diana_msgs::srv::SetStiffnessFrame::Response::SharedPtr &response);
 
   /**
    * @brief Callback function for set_force_torque_collision_behavior service
    *
-   * @param request shared_ptr to SetForceTorqueCollisionBehavior service msgs request
-   * @param response shared_ptr to SetForceTorqueCollisionBehavior service msgs response
+   * @param request shared_ptr to SetForceTorqueCollisionBehavior service msgs
+   * request
+   * @param response shared_ptr to SetForceTorqueCollisionBehavior service msgs
+   * response
    */
   void setForceTorqueCollisionBehaviorCallback(
-      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Request::SharedPtr& request,
-      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Response::SharedPtr& response);
+      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Request::SharedPtr
+          &request,
+      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Response::
+          SharedPtr &response);
 
   /**
    * @brief Callback function for set_full_collision_behavior service
    *
    * @param request shared_ptr to SetFullCollisionBehavior service msgs request
-   * @param response shared_ptr to SetFullCollisionBehavior service msgs response
+   * @param response shared_ptr to SetFullCollisionBehavior service msgs
+   * response
    */
   void setFullCollisionBehaviorCallback(
-      const diana_msgs::srv::SetFullCollisionBehavior::Request::SharedPtr& request,
-      const diana_msgs::srv::SetFullCollisionBehavior::Response::SharedPtr& response);
+      const diana_msgs::srv::SetFullCollisionBehavior::Request::SharedPtr
+          &request,
+      const diana_msgs::srv::SetFullCollisionBehavior::Response::SharedPtr
+          &response);
 
   /**
    * @brief Callback function for set_load_callback service
@@ -129,8 +142,9 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param request shared_ptr to SetLoad service msgs request
    * @param response shared_ptr to SetLoad service msgs response
    */
-  void setLoadCallback(const diana_msgs::srv::SetLoad::Request::SharedPtr& request,
-                       const diana_msgs::srv::SetLoad::Response::SharedPtr& response);
+  void setLoadCallback(
+      const diana_msgs::srv::SetLoad::Request::SharedPtr &request,
+      const diana_msgs::srv::SetLoad::Response::SharedPtr &response);
 
   /**
    * @brief Callback function for set_default_behavior service
@@ -140,21 +154,26 @@ class DianaParamServiceServer : public rclcpp::Node {
    * @param request shared_ptr to Trigger service msgs request
    * @param response shared_ptr to Trigger service msgs response
    */
-  void setDefaultBehaviorCallback(const std_srvs::srv::Trigger::Request::SharedPtr& request,
-                                  const std_srvs::srv::Trigger::Response::SharedPtr& response);
+  void setDefaultBehaviorCallback(
+      const std_srvs::srv::Trigger::Request::SharedPtr &request,
+      const std_srvs::srv::Trigger::Response::SharedPtr &response);
 
   std::shared_ptr<Robot> robot_;
 
-  rclcpp::Service<diana_msgs::srv::SetJointStiffness>::SharedPtr set_joint_stiffness_service_;
+  rclcpp::Service<diana_msgs::srv::SetJointStiffness>::SharedPtr
+      set_joint_stiffness_service_;
   rclcpp::Service<diana_msgs::srv::SetCartesianStiffness>::SharedPtr
       set_cartesian_stiffness_service_;
   rclcpp::Service<diana_msgs::srv::SetLoad>::SharedPtr set_load_service_;
-  rclcpp::Service<diana_msgs::srv::SetTCPFrame>::SharedPtr set_tcp_frame_service_;
-  rclcpp::Service<diana_msgs::srv::SetStiffnessFrame>::SharedPtr set_stiffness_frame_service_;
+  rclcpp::Service<diana_msgs::srv::SetTCPFrame>::SharedPtr
+      set_tcp_frame_service_;
+  rclcpp::Service<diana_msgs::srv::SetStiffnessFrame>::SharedPtr
+      set_stiffness_frame_service_;
   rclcpp::Service<diana_msgs::srv::SetForceTorqueCollisionBehavior>::SharedPtr
       set_force_torque_collision_behavior_service_;
   rclcpp::Service<diana_msgs::srv::SetFullCollisionBehavior>::SharedPtr
       set_full_collision_behavior_service_;
-  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr set_default_behavior_service_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr
+      set_default_behavior_service_;
 };
-}  // namespace diana_hardware
+} // namespace diana_hardware

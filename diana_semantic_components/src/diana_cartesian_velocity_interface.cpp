@@ -43,7 +43,7 @@ DianaCartesianVelocityInterface::DianaCartesianVelocityInterface(bool command_el
     : DianaCartesianVelocityInterface("", command_elbow_active) {}
 
 DianaCartesianVelocityInterface::DianaCartesianVelocityInterface(const std::string& arm_prefix,
-                                                                 bool command_elbow_active)
+                                                                   bool command_elbow_active)
     : DianaSemanticComponentInterface(arm_prefix + "cartesian_velocity_command", 0, 6),
       command_elbow_active_(command_elbow_active) {
   if (command_elbow_active_) {
@@ -73,8 +73,8 @@ DianaCartesianVelocityInterface::DianaCartesianVelocityInterface(const std::stri
 }
 
 bool DianaCartesianVelocityInterface::setCommand(const Eigen::Vector3d& linear_velocity_command,
-                                                 const Eigen::Vector3d& angular_velocity_command,
-                                                 const std::array<double, 2>& elbow_command) {
+                                                  const Eigen::Vector3d& angular_velocity_command,
+                                                  const std::array<double, 2>& elbow_command) {
   if (!command_elbow_active_) {
     RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_velocity_interface"),
                  "Elbow command interface must be claimed to command elbow.");
@@ -87,7 +87,7 @@ bool DianaCartesianVelocityInterface::setCommand(const Eigen::Vector3d& linear_v
 }
 
 bool DianaCartesianVelocityInterface::setCommand(const Eigen::Vector3d& linear_velocity_command,
-                                                 const Eigen::Vector3d& angular_velocity_command) {
+                                                  const Eigen::Vector3d& angular_velocity_command) {
   if (command_elbow_active_) {
     RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_velocity_interface"),
                  "Elbow command interface must not claimed, if elbow is not commanded.");

@@ -13,7 +13,6 @@
         type: diana_robot_state_broadcaster/DianaRobotStateBroadcaster
         robot_type: "diana7"
 
-/**:
   diana7_arm_controller:
     ros__parameters:
       # Fake mode uses mock_components/GenericSystem, which mirrors the written

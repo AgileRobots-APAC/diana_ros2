@@ -15,32 +15,35 @@
 
 #include "diana_semantic_components/diana_cartesian_pose_interface.hpp"
 
+#include "rclcpp/logging.hpp"
 #include <cstring>
 #include <string>
-#include "rclcpp/logging.hpp"
 
 #include <iostream>
 
 namespace {
-std::vector<double> combineArraysToVector(const std::array<double, 16>& cartesian_pose_command,
-                                          const std::array<double, 2>& elbow_command) {
+std::vector<double>
+combineArraysToVector(const std::array<double, 16> &cartesian_pose_command,
+                      const std::array<double, 2> &elbow_command) {
   std::vector<double> full_command;
   full_command.reserve(cartesian_pose_command.size() + elbow_command.size());
   full_command.insert(full_command.end(), cartesian_pose_command.begin(),
                       cartesian_pose_command.end());
-  full_command.insert(full_command.end(), elbow_command.begin(), elbow_command.end());
+  full_command.insert(full_command.end(), elbow_command.begin(),
+                      elbow_command.end());
 
   return full_command;
 }
-}  // namespace
+} // namespace
 
 namespace diana_semantic_components {
 
-DianaCartesianPoseInterface::DianaCartesianPoseInterface(bool command_elbow_active)
+DianaCartesianPoseInterface::DianaCartesianPoseInterface(
+    bool command_elbow_active)
     : DianaCartesianPoseInterface("", command_elbow_active) {}
 
-DianaCartesianPoseInterface::DianaCartesianPoseInterface(const std::string& arm_prefix,
-                                                         bool command_elbow_active)
+DianaCartesianPoseInterface::DianaCartesianPoseInterface(
+    const std::string &arm_prefix, bool command_elbow_active)
     : DianaSemanticComponentInterface(arm_prefix + "cartesian_pose", 16, 16),
       command_elbow_active_(command_elbow_active) {
   if (command_elbow_active_) {
@@ -51,20 +54,20 @@ DianaCartesianPoseInterface::DianaCartesianPoseInterface(const std::string& arm_
   }
 
   for (auto i = 0U; i < 16; i++) {
-    auto full_interface_name =
-        arm_prefix + std::to_string(i) + "/" + cartesian_pose_command_interface_name_;
-    auto state_interface_name =
-        arm_prefix + std::to_string(i) + "/" + cartesian_pose_state_interface_name_;
+    auto full_interface_name = arm_prefix + std::to_string(i) + "/" +
+                               cartesian_pose_command_interface_name_;
+    auto state_interface_name = arm_prefix + std::to_string(i) + "/" +
+                                cartesian_pose_state_interface_name_;
     command_interface_names_.emplace_back(full_interface_name);
     state_interface_names_.emplace_back(state_interface_name);
   }
   if (command_elbow_active_) {
-    for (const auto& elbow_command_name : hw_elbow_names_) {
+    for (const auto &elbow_command_name : hw_elbow_names_) {
       auto full_elbow_command_name =
           arm_prefix + elbow_command_name + "/" + elbow_command_interface_name_;
       command_interface_names_.emplace_back(full_elbow_command_name);
     }
-    for (const auto& elbow_state_name : elbow_state_names_) {
+    for (const auto &elbow_state_name : elbow_state_names_) {
       auto full_elbow_state_name =
           arm_prefix + elbow_state_name + "/" + elbow_state_interface_name_;
       state_interface_names_.emplace_back(full_elbow_state_name);
@@ -72,9 +75,9 @@ DianaCartesianPoseInterface::DianaCartesianPoseInterface(const std::string& arm_
   }
 }
 
-std::vector<double> DianaCartesianPoseInterface::createColumnMajorTransformationMatrix(
-    const Eigen::Quaterniond& quaternion,
-    const Eigen::Vector3d& translation) {
+std::vector<double>
+DianaCartesianPoseInterface::createColumnMajorTransformationMatrix(
+    const Eigen::Quaterniond &quaternion, const Eigen::Vector3d &translation) {
   Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
   pose.block<3, 3>(0, 0) = quaternion.toRotationMatrix();
   pose.block<3, 1>(0, 3) = translation;
@@ -89,22 +92,24 @@ std::vector<double> DianaCartesianPoseInterface::createColumnMajorTransformation
   return full_command;
 }
 
-bool DianaCartesianPoseInterface::setCommand(const Eigen::Quaterniond& quaternion,
-                                             const Eigen::Vector3d& translation) {
+bool DianaCartesianPoseInterface::setCommand(
+    const Eigen::Quaterniond &quaternion, const Eigen::Vector3d &translation) {
   if (command_elbow_active_) {
-    RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_pose_interface"),
-                 "Elbow command interface must not claimed, if elbow is not commanded.");
+    RCLCPP_ERROR(
+        rclcpp::get_logger("diana_cartesian_pose_interface"),
+        "Elbow command interface must not claimed, if elbow is not commanded.");
     return false;
   }
 
-  auto full_command = createColumnMajorTransformationMatrix(quaternion, translation);
+  auto full_command =
+      createColumnMajorTransformationMatrix(quaternion, translation);
 
   return set_values(full_command);
 }
 
-bool DianaCartesianPoseInterface::setCommand(const Eigen::Quaterniond& quaternion,
-                                             const Eigen::Vector3d& translation,
-                                             const std::array<double, 2>& elbow_command) {
+bool DianaCartesianPoseInterface::setCommand(
+    const Eigen::Quaterniond &quaternion, const Eigen::Vector3d &translation,
+    const std::array<double, 2> &elbow_command) {
   if (!command_elbow_active_) {
     RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_pose_interface"),
                  "Elbow command interface must be claimed to command elbow.");
@@ -121,22 +126,26 @@ bool DianaCartesianPoseInterface::setCommand(const Eigen::Quaterniond& quaternio
   return set_values(full_command);
 }
 
-bool DianaCartesianPoseInterface::setCommand(const std::array<double, 16>& cartesian_pose_command,
-                                             const std::array<double, 2>& elbow_command) {
+bool DianaCartesianPoseInterface::setCommand(
+    const std::array<double, 16> &cartesian_pose_command,
+    const std::array<double, 2> &elbow_command) {
   if (!command_elbow_active_) {
     RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_pose_interface"),
                  "Elbow command interface must be claimed to command elbow.");
     return false;
   }
-  auto full_command = combineArraysToVector(cartesian_pose_command, elbow_command);
+  auto full_command =
+      combineArraysToVector(cartesian_pose_command, elbow_command);
 
   return set_values(full_command);
 }
 
-bool DianaCartesianPoseInterface::setCommand(const std::array<double, 16>& cartesian_pose_command) {
+bool DianaCartesianPoseInterface::setCommand(
+    const std::array<double, 16> &cartesian_pose_command) {
   if (command_elbow_active_) {
     RCLCPP_ERROR(rclcpp::get_logger("diana_cartesian_pose_interface"),
-                 "Elbow command interface must not claimed, if elbow is not commanded. If elbow is "
+                 "Elbow command interface must not claimed, if elbow is not "
+                 "commanded. If elbow is "
                  "activated, Use "
                  "setCommand(pose_command, elbow_command) interface.");
     return false;
@@ -152,48 +161,57 @@ bool DianaCartesianPoseInterface::setCommand(const std::array<double, 16>& carte
 
 std::array<double, 16> DianaCartesianPoseInterface::getCommandedPoseMatrix() {
   std::vector<double> full_configuration;
-  std::array<double, 16> pose_configuration{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  std::array<double, 16> pose_configuration{0, 0, 0, 0, 0, 0, 0, 0,
+                                            0, 0, 0, 0, 0, 0, 0, 0};
 
   full_configuration = get_values_command_interfaces();
 
-  std::copy_n(full_configuration.begin(), pose_configuration.size(), pose_configuration.begin());
+  std::copy_n(full_configuration.begin(), pose_configuration.size(),
+              pose_configuration.begin());
   return pose_configuration;
 };
 
-std::array<double, 2> DianaCartesianPoseInterface::getCommandedElbowConfiguration() {
+std::array<double, 2>
+DianaCartesianPoseInterface::getCommandedElbowConfiguration() {
   if (!command_elbow_active_) {
-    throw std::runtime_error(
-        "Elbow command interface must be claimed to receive elbow command state.");
+    throw std::runtime_error("Elbow command interface must be claimed to "
+                             "receive elbow command state.");
   }
   std::array<double, 2> elbow_configuration{0, 0};
   auto full_configuration = get_values_command_interfaces();
 
-  std::copy_n(full_configuration.begin() +
-                  command_interface_size_,  // NOLINT(cppcoreguidelines-narrowing-conversions)
-              elbow_command_interface_size_, elbow_configuration.begin());
+  std::copy_n(
+      full_configuration.begin() +
+          command_interface_size_, // NOLINT(cppcoreguidelines-narrowing-conversions)
+      elbow_command_interface_size_, elbow_configuration.begin());
 
   return elbow_configuration;
 };
 
 std::array<double, 16> DianaCartesianPoseInterface::getCurrentPoseMatrix() {
-  std::array<double, 16> current_pose{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  std::array<double, 16> current_pose{0, 0, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0, 0, 0};
 
   auto pose_from_state = get_values_state_interfaces();
 
-  std::copy_n(pose_from_state.begin(), command_interface_size_, current_pose.begin());
+  std::copy_n(pose_from_state.begin(), command_interface_size_,
+              current_pose.begin());
 
   return current_pose;
 }
 
 std::tuple<Eigen::Quaterniond, Eigen::Vector3d>
 DianaCartesianPoseInterface::getCurrentOrientationAndTranslation() {
-  std::array<double, 16> current_pose{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  std::array<double, 16> current_pose{0, 0, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0, 0, 0};
 
   auto pose_from_state = get_values_state_interfaces();
-  std::copy_n(pose_from_state.begin(), command_interface_size_, current_pose.begin());
+  std::copy_n(pose_from_state.begin(), command_interface_size_,
+              current_pose.begin());
 
   Eigen::Matrix4d pose =
-      Eigen::Map<Eigen::Matrix<double, 4, 4, Eigen::ColMajor>>(current_pose.data());
+      Eigen::Map<Eigen::Matrix<double, 4, 4, Eigen::ColMajor>>(
+          current_pose.data());
   Eigen::Quaterniond quaternion = Eigen::Quaterniond(pose.block<3, 3>(0, 0));
   Eigen::Vector3d translation = pose.block<3, 1>(0, 3);
 
@@ -205,7 +223,8 @@ DianaCartesianPoseInterface::getCommandedOrientationAndTranslation() {
   std::array<double, 16> pose_matrix = getCommandedPoseMatrix();
 
   Eigen::Matrix4d pose =
-      Eigen::Map<Eigen::Matrix<double, 4, 4, Eigen::ColMajor>>(pose_matrix.data());
+      Eigen::Map<Eigen::Matrix<double, 4, 4, Eigen::ColMajor>>(
+          pose_matrix.data());
 
   Eigen::Quaterniond quaternion = Eigen::Quaterniond(pose.block<3, 3>(0, 0));
   Eigen::Vector3d translation = pose.block<3, 1>(0, 3);
@@ -213,19 +232,22 @@ DianaCartesianPoseInterface::getCommandedOrientationAndTranslation() {
   return std::make_tuple(quaternion, translation);
 }
 
-std::array<double, 2> DianaCartesianPoseInterface::getCurrentElbowConfiguration() {
+std::array<double, 2>
+DianaCartesianPoseInterface::getCurrentElbowConfiguration() {
   if (!command_elbow_active_) {
-    throw std::runtime_error("Elbow command interface must be claimed to receive elbow state.");
+    throw std::runtime_error(
+        "Elbow command interface must be claimed to receive elbow state.");
   }
 
   std::array<double, 2> elbow_configuration{0, 0};
   auto full_configuration = get_values_state_interfaces();
 
-  std::copy_n(full_configuration.begin() +
-                  command_interface_size_,  // NOLINT(cppcoreguidelines-narrowing-conversions)
-              elbow_command_interface_size_, elbow_configuration.begin());
+  std::copy_n(
+      full_configuration.begin() +
+          command_interface_size_, // NOLINT(cppcoreguidelines-narrowing-conversions)
+      elbow_command_interface_size_, elbow_configuration.begin());
 
   return elbow_configuration;
 }
 
-}  // namespace diana_semantic_components
+} // namespace diana_semantic_components

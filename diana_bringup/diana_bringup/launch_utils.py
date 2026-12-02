@@ -13,18 +13,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import ast
 import os
 import sys
-import ast
-
-from typing import List, Sized
 
 import yaml
 
 
 def load_yaml(file_path):
     if not os.path.exists(file_path):
-        raise FileNotFoundError(f"File not found: {file_path}")
+        raise FileNotFoundError(f'File not found: {file_path}')
     with open(file_path, 'r') as file:
         return yaml.safe_load(file)
 
@@ -55,45 +53,31 @@ def is_duo_config(config):
     return duo_keys.issubset(config.keys())
 
 
-def _assert_same_length(*items: List[Sized]):
-    """
-    Assert that all provided lists have the same length.
-
-    @param items: Variable number of list arguments to compare.
-    @raise ValueError: If lists have different lengths.
-    """
-    if not items:
-        return  # No lists to compare, consider them as having the same length
-    length = len(items[0])
-    for lst in items[1:]:
-        if len(lst) != length:
-            raise ValueError('All lists must have the same length.')
-
-
 def validate_duo_arrays_length(
         robot_types_list, robot_ips_list, arm_prefixes_list):
-    """
-    Validate that all duo configuration arrays have the same length.
-
-    @param robot_types_list: List of robot types.
-    @param robot_ips_list: List of robot IP addresses.
-    @param arm_prefixes_list: List of arm prefixes.
-    @raise SystemExit: If arrays have different lengths.
-    """
-    try:
-        _assert_same_length(robot_types_list, robot_ips_list, arm_prefixes_list)
-    except ValueError:
-        print(
-            f'Error: Duo configuration arrays must have the same length.\n'
-            f'  robot_types: {len(robot_types_list)} items: {robot_types_list}\n'
-            f'  robot_ips:    {len(robot_ips_list)} items: {robot_ips_list}\n'
-            f'  arm_prefixes: {len(arm_prefixes_list)} items: {arm_prefixes_list}\n'
-            f'Please check your configuration file and ensure all arrays '
-            f'have the same number of elements.'
+    """Require exactly two entries in each Duo configuration list."""
+    if any(len(entries) != 2 for entries in (
+            robot_types_list, robot_ips_list, arm_prefixes_list)):
+        raise RuntimeError(
+            'Diana Duo requires exactly two entries in each configuration list '
+            f'(robot_types={len(robot_types_list)}, robot_ips={len(robot_ips_list)}, '
+            f'arm_prefixes={len(arm_prefixes_list)}).'
         )
-        sys.exit(1)
 
+### Temporarily require identical arm types for Diana Duo. ###
+def validate_duo_same_robot_type(robot_types_list):
+    """Temporarily require identical arm types for Diana Duo."""
+    if len(robot_types_list) != 2:
+        raise RuntimeError('Diana Duo requires exactly two robot types.')
 
+    if robot_types_list[0] != robot_types_list[1]:
+        raise RuntimeError(
+            'Diana Duo currently requires two arms of the same robot type. '
+            f'Got: {robot_types_list}. Mixed arm types are not supported '
+            'until libfranka supports dynamic robot type selection.'
+        )
+###############################################################
+    
 def validate_arm_prefixes_unique(arm_prefixes_list):
     """
     Validate that arm_prefixes are unique within the list.

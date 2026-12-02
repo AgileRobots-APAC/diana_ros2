@@ -2,8 +2,8 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>diana_example_controllers</name>
-  <version>2.7.0</version>
-  <description>diana_example_controllers provides example code for controlling Diana series robots with ros2_control</description>
+  <version>3.5.3</version>
+  <description>Example controllers for Diana robots using ros2_control</description>
   <maintainer email="service.apac@agile-robots.com">Agile Robots SE</maintainer>
   <license>Apache 2.0</license>
 
@@ -12,15 +12,21 @@
   <depend>controller_interface</depend>
   <depend>diana_msgs</depend>
   <depend>diana_semantic_components</depend>
-  <depend>pinocchio</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_lifecycle</depend>
+  <depend>realtime_tools</depend>
   <depend>sensor_msgs</depend>
   <depend>std_srvs</depend>
+
+
+  <depend>hardware_interface</depend>
+  <depend>moveit_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tinyxml2</depend>
   <depend>eigen</depend>
-
-
+  <test_depend>diana_hardware</test_depend>
   <test_depend>ament_cmake</test_depend>
   <test_depend>ament_cmake_clang_format</test_depend>
   <test_depend>ament_cmake_clang_tidy</test_depend>

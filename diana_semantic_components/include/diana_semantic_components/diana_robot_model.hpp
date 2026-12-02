@@ -15,32 +15,35 @@
 
 #pragma once
 
+#include "diana_hardware/model.hpp"
+#include "franka/robot_state.h"
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <vector>
-#include "diana_hardware/model.hpp"
-#include "franka/robot_state.h"
 
 #include "semantic_components/semantic_component_interface.hpp"
+#include <realtime_tools/realtime_thread_safe_box.hpp>
 
 namespace diana_semantic_components {
-class DianaRobotModel
-    : public semantic_components::SemanticComponentInterface<diana_hardware::Model> {
- public:
+class DianaRobotModel : public semantic_components::SemanticComponentInterface<
+                            diana_hardware::Model> {
+public:
   /**
    * Creates an instance of a DianaRobotModel.
    * @param[in] name The name of robot model state interface.
    */
-  DianaRobotModel(const std::string& diana_model_interface_name,
-                  const std::string& diana_state_interface_name);
+  DianaRobotModel(const std::string &diana_model_interface_name,
+                  const std::string &diana_state_interface_name);
   DianaRobotModel() = delete;
 
   virtual ~DianaRobotModel() = default;
 
   /**
-   * Calculates the 7x7 mass matrix from the current robot state. Unit: \f$[kg \times m^2]\f$.
+   * Calculates the 7x7 mass matrix from the current robot state. Unit: \f$[kg
+   * \times m^2]\f$.
    *
    * @return Vectorized 7x7 mass matrix, column-major.
    *
@@ -48,15 +51,11 @@ class DianaRobotModel
    *
    * @see franka::Model::mass
    */
-  std::array<double, 49> getMassMatrix() {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->mass(*robot_state_);
-  }
+  auto getMassMatrix() -> std::array<double, 49>;
 
   /**
-   * Calculates the Coriolis force vector (state-space equation) from the current robot state:
+   * Calculates the Coriolis force vector (state-space equation) from the
+   * current robot state:
    * \f$ c= C \times dq\f$, in \f$[Nm]\f$.
    *
    * @return Coriolis force vector.
@@ -65,31 +64,22 @@ class DianaRobotModel
    *
    * @see franka::Model::coriolis
    */
-  std::array<double, 7> getCoriolisForceVector() {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->coriolis(*robot_state_);
-  }
+  auto getCoriolisForceVector() -> std::array<double, 7>;
 
   /**
-   * Calculates the gravity vector from the current robot state. Unit: \f$[Nm]\f$.
+   * Calculates the gravity vector from the current robot state. Unit:
+   * \f$[Nm]\f$.
    *
    * @return Gravity vector.
    *
    * @throws Runtime error when state interfaces are not available
    * @see franka::Model::gravity
    */
-  std::array<double, 7> getGravityForceVector() {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->gravity(*robot_state_);
-  }
+  auto getGravityForceVector() -> std::array<double, 7>;
 
   /**
-   * Gets the 4x4 pose matrix for the given frame in base frame, calculated from the current
-   * robot state.
+   * Gets the 4x4 pose matrix for the given frame in base frame, calculated from
+   * the current robot state.
    *
    * The pose is represented as a 4x4 matrix in column-major format.
    *
@@ -100,21 +90,16 @@ class DianaRobotModel
    * @throws Runtime error when state interfaces are not available
    * @see franka::Model::pose
    */
-  std::array<double, 16> getPoseMatrix(const franka::Frame& frame) {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->pose(frame, *robot_state_);
-  }
+  auto getPoseMatrix(const franka::Frame &frame) -> std::array<double, 16>;
 
   /**
    * Gets the 6x7 Jacobian for the given frame, relative to the given frame.
    *
-   * BodyJacobian relates joint velocities to the end-effoctor twist expressed in the the given
-   * frame.
+   * BodyJacobian relates joint velocities to the end-effoctor twist expressed
+   * in the the given frame.
    *
-   * The Jacobian is represented as a 6x7 matrix in column-major format and calculated from
-   * the current robot state.
+   * The Jacobian is represented as a 6x7 matrix in column-major format and
+   * calculated from the current robot state.
    *
    * Jacobian matrix is in the form | linear components  |
    *                                | angular components |
@@ -125,13 +110,14 @@ class DianaRobotModel
    *
    * getBodyJacobian: (frame = kJoint1) will return kJoint1_J_kJoint1(6x7)
    *
-   * kJoint1_J_kJoint1 can be used to calculate the twist in the Joint1 by multiplying
-   * with the joint velocities.
+   * kJoint1_J_kJoint1 can be used to calculate the twist in the Joint1 by
+   * multiplying with the joint velocities.
    *
    * \f$^{1}{\mathcal{V}_{1}} = \, ^{1}{\mathcal{J}_{1}} * dq\f$
    *
-   * Similarly, given desired joint twist in the kJoint1 frame, pseudoinverse of body jacobian can
-   * be used to retrieve the desired joint velocity to command.
+   * Similarly, given desired joint twist in the kJoint1 frame, pseudoinverse of
+   * body jacobian can be used to retrieve the desired joint velocity to
+   * command.
    *
    * \f$ dq = \ ^{1}{\mathcal{J}^{\dagger}_{1}} * \, ^{1}{\mathcal{V}_{1}}\f$
    *
@@ -142,18 +128,13 @@ class DianaRobotModel
    * @throws Runtime error when state interfaces are not available.
    * @see franka::Model::bodyJacobian
    */
-  std::array<double, 42> getBodyJacobian(const franka::Frame& frame) {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->bodyJacobian(frame, *robot_state_);
-  }
+  auto getBodyJacobian(const franka::Frame &frame) -> std::array<double, 42>;
 
   /**
    * Gets the 6x7 Jacobian for the given joint relative to the base(zero) frame.
    *
-   * The Jacobian is represented as a 6x7 matrix in column-major format and calculated from
-   * the current robot state.
+   * The Jacobian is represented as a 6x7 matrix in column-major format and
+   * calculated from the current robot state.
    *
    * Jacobian matrix is in the form | linear components  |
    *                                | angular components |
@@ -164,13 +145,14 @@ class DianaRobotModel
    *
    * getZeroJacobian: (frame: kJoint1) will return base_J_kJoint1(6x7)
    *
-   * base_J_kJoint1 can be used to calculate the twist in the Joint1 by multiplying
-   * with the joint velocities.
+   * base_J_kJoint1 can be used to calculate the twist in the Joint1 by
+   * multiplying with the joint velocities.
    *
    * \f$^{O}{\mathcal{V}_{1}} = \, ^{O}{\mathcal{J}_{1}} * dq\f$
    *
-   * Similarly, given desired joint twist in the base frame, pseudoinverse of zero jacobian can be
-   *used to retrieve the desired joint velocity to command.
+   * Similarly, given desired joint twist in the base frame, pseudoinverse of
+   * zero jacobian can be used to retrieve the desired joint velocity to
+   * command.
    *
    *
    *\f$ dq = \, ^{O}{\mathcal{J}^{\dagger}_{1}} * \, ^{O}{\mathcal{V}_{1}}\f$
@@ -182,25 +164,43 @@ class DianaRobotModel
    * @throws Runtime error when state interfaces are not available.
    * @see franka::Model::zeroJacobian
    */
-  std::array<double, 42> getZeroJacobian(const franka::Frame& frame) {
-    if (!initialized_) {
-      initialize();
-    }
-    return robot_model_->zeroJacobian(frame, *robot_state_);
-  }
+  auto getZeroJacobian(const franka::Frame &frame) -> std::array<double, 42>;
 
- protected:
+protected:
   /**
-   * Retrieve the robot state and robot model pointers from the hardware state interface
+   * Retrieve the robot state and robot model pointers from the hardware state
+   * interface
    *
    * @throws Runtime error when state interfaces are not available.
    */
-  void initialize();
+  auto initialize() -> void;
 
- private:
+private:
+  static constexpr std::chrono::microseconds kCacheMaxAge{1000}; // 1 ms
+
+  /**
+   * @brief Refreshes the cached robot state from the RealtimeThreadSafeBox.
+   *
+   * The first sample blocks via get() so a default-constructed (all-zero) state
+   * can never reach model evaluations. Later refreshes are best-effort
+   * try_get(); under contention the previous valid cache is kept.
+   */
+  auto refreshRobotState() -> void;
+
+  /**
+   * @brief Returns a reference to the cached robot state, refreshing if stale.
+   *
+   * @return Const reference to the cached franka::RobotState.
+   */
+  auto getCachedRobotState() -> const franka::RobotState &;
+
   bool initialized_{false};
-  diana_hardware::Model* robot_model_;
-  franka::RobotState* robot_state_;
+  bool cached_state_valid_{false};
+  std::chrono::steady_clock::time_point last_refresh_time_{};
+  franka::RobotState cached_robot_state_{};
+  diana_hardware::Model *robot_model_;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> *robot_state_box_{
+      nullptr};
 
   std::string robot_type_;
 
@@ -208,4 +208,4 @@ class DianaRobotModel
   std::string diana_model_interface_name_;
 };
 
-}  // namespace diana_semantic_components
+} // namespace diana_semantic_components

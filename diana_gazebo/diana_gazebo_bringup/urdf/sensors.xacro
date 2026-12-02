@@ -18,7 +18,7 @@
     <!-- Diana Gazebo Arm IMUs -->
     <!-- Every joint has an IMU on both sides of the pcb -->
     <xacro:macro name="diana_gazebo_arm_imus" params="arm_prefix robot_type imu_side">
-        <xacro:property name="prefix" value="${arm_prefix + '_' if arm_prefix else '' + robot_type}"/>
+        <xacro:property name="prefix" value="${(arm_prefix + '_' if arm_prefix else '') + robot_type}"/>
         <xacro:diana_gazebo_imu link_target="${prefix}_link0_accelerometer_${imu_side}" gz_topic="/${prefix}/imu/link0/${imu_side}"/>
         <xacro:diana_gazebo_imu link_target="${prefix}_link1_accelerometer_${imu_side}" gz_topic="/${prefix}/imu/link1/${imu_side}"/>
         <xacro:diana_gazebo_imu link_target="${prefix}_link2_accelerometer_${imu_side}" gz_topic="/${prefix}/imu/link2/${imu_side}"/>
@@ -53,76 +53,79 @@
         </gazebo>
     </xacro:macro>
 
-    <!-- ================= LIDAR MACRO ================= -->
+    <!-- ================= D405 REALSENSE CAMERA MACRO ================= -->
 
-    <xacro:macro name="diana_gazebo_lidar" params="link_reference sensor_name ros_topic
-                 update_rate:=50.0 min_angle:='${radians(-45)}' max_angle:='${radians(225)}'
-                 min_range:=0.05 max_range:=10.0 max_beams:=500
-                 gaussian_noise:=0.006">
-        <plugin
-          filename="libignition-gazebo-sensors-system.so"
-          name="ignition::gazebo::systems::Sensors">
-          <render_engine>ogre2</render_engine>
-        </plugin>
+    <xacro:macro name="diana_gazebo_d405" params="link_reference sensor_name gz_topic
+                 rate:=30 hfov:=1.047 width:=640 height:=480 format:=R8G8B8
+                 clip_near:=0.1 clip_far:=100.0 visualize:=true">
         <gazebo reference="${link_reference}">
-            <material value="Gazebo/Yellow" />
-            <sensor name="${sensor_name}" type="gpu_lidar">
-                <topic>${ros_topic}</topic>
-                <update_rate>${update_rate}</update_rate>
-                <lidar>
-                    <scan>
-                        <horizontal>
-                            <samples>${max_beams}</samples>
-                            <resolution>1</resolution>
-                            <min_angle>${min_angle}</min_angle>
-                            <max_angle>${max_angle}</max_angle>
-                        </horizontal>
-                        <vertical>
-                            <samples>16</samples>
-                            <resolution>1</resolution>
-                            <min_angle>-0.261799</min_angle>
-                            <max_angle>0.261799</max_angle>
-                        </vertical>
-                    </scan>
-                    <range>
-                        <min>${min_range}</min>
-                        <max>${max_range}</max>
-                        <resolution>0.01</resolution>
-                    </range>
-                    <noise>
-                        <type>gaussian</type>
-                        <mean>0.0</mean>
-                        <stddev>${gaussian_noise}</stddev>
-                    </noise>
-                </lidar>
-                <visualize>true</visualize>
+            <sensor name="${sensor_name}" type="camera">
+                <pose>0 0 0 0 0 0</pose>
+                <topic>${gz_topic}</topic>
+                <update_rate>${rate}</update_rate>
+                <camera>
+                    <horizontal_fov>${hfov}</horizontal_fov>
+                    <image>
+                        <width>${width}</width>
+                        <height>${height}</height>
+                        <format>${format}</format>
+                    </image>
+                    <clip>
+                        <near>${clip_near}</near>
+                        <far>${clip_far}</far>
+                    </clip>
+                </camera>
+                <always_on>true</always_on>
+                <visualize>${visualize}</visualize>
             </sensor>
         </gazebo>
     </xacro:macro>
 
-    <!-- ================= BODY IMU MACRO ================= -->
+    <!-- ================= ZED CAMERA MACRO ================= -->
 
-    <xacro:macro name="diana_gazebo_body_imu" params="link_reference gz_topic rate:=100
-                 gyro_stddev:=0.009 accel_stddev:=0.021">
+    <xacro:macro name="diana_gazebo_zed" params="link_reference sensor_name gz_topic
+                 rate:=30 hfov:=1.5708 width:=672 height:=376 format:=R8G8B8
+                 clip_near:=0.1 clip_far:=100.0 visualize:=true">
         <gazebo reference="${link_reference}">
-            <sensor name="imu_sensor" type="imu">
+            <sensor name="${sensor_name}" type="camera">
+                <pose>0 0 0 0 0 0</pose>
                 <topic>${gz_topic}</topic>
                 <update_rate>${rate}</update_rate>
+                <camera>
+                    <horizontal_fov>${hfov}</horizontal_fov>
+                    <image>
+                        <width>${width}</width>
+                        <height>${height}</height>
+                        <format>${format}</format>
+                    </image>
+                    <clip>
+                        <near>${clip_near}</near>
+                        <far>${clip_far}</far>
+                    </clip>
+                </camera>
                 <always_on>true</always_on>
-                <imu>
-                    <angular_velocity>
-                        <x><noise type="gaussian"><mean>0</mean><stddev>${gyro_stddev}</stddev></noise></x>
-                        <y><noise type="gaussian"><mean>0</mean><stddev>${gyro_stddev}</stddev></noise></y>
-                        <z><noise type="gaussian"><mean>0</mean><stddev>${gyro_stddev}</stddev></noise></z>
-                    </angular_velocity>
-                    <linear_acceleration>
-                        <x><noise type="gaussian"><mean>0</mean><stddev>${accel_stddev}</stddev></noise></x>
-                        <y><noise type="gaussian"><mean>0</mean><stddev>${accel_stddev}</stddev></noise></y>
-                        <z><noise type="gaussian"><mean>0</mean><stddev>${accel_stddev}</stddev></noise></z>
-                    </linear_acceleration>
-                </imu>
+                <visualize>${visualize}</visualize>
             </sensor>
         </gazebo>
+    </xacro:macro>
+
+    <!-- All vision and manipulation kit sensors (wrist D405 + head ZED) -->
+    <xacro:macro name="diana_gazebo_vision_kit_sensors">
+        <xacro:diana_gazebo_d405 
+            link_reference="left__wrist_camera_link"
+            sensor_name="left_wrist_camera"
+            gz_topic="/left_wrist_camera/image_raw"
+            width="640" height="480" />
+        <xacro:diana_gazebo_d405 
+            link_reference="right__wrist_camera_link"
+            sensor_name="right_wrist_camera"
+            gz_topic="/right_wrist_camera/image_raw"
+            width="640" height="480" />
+        <xacro:diana_gazebo_zed 
+            link_reference="head_camera_link"
+            sensor_name="head_camera"
+            gz_topic="/head_camera/image_raw"
+            width="672" height="376" />
     </xacro:macro>
 
 </robot>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gazebo entry point for single-arm (diana3/diana7/diana7g2).
+
+  Includes the diana_description base robot, ros2_control hardware interface,
+  Gazebo-specific sensors, and gravity overrides.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="$(arg robot_type)">
+
+  <!-- ================================================================ -->
+  <!-- Arguments                                                        -->
+  <!-- ================================================================ -->
+  <xacro:arg name="robot_type" default="diana3" />
+  <xacro:arg name="arm_prefix" default="" />
+  <xacro:arg name="hand" default="false" />
+  <xacro:arg name="ee_id" default="diana_hand" />
+  <xacro:arg name="gazebo" default="true" />
+  <xacro:arg name="gazebo_effort" default="false" />
+
+  <!-- World-anchor pose (the robot is spawned fixed to the world frame) -->
+  <xacro:arg name="xyz" default="0 0 0" />
+  <xacro:arg name="rpy" default="0 0 0" />
+
+  <!-- Simulation overrides for the base robot: anchor link0 to world (no
+         intermediate base link) and drop the coarse self-collision capsules. -->
+  <xacro:arg name="connected_to" default="world" />
+  <xacro:arg name="include_self_collision_geometry" default="false" />
+
+  <!-- Append an underscore to the user-provided prefix, if non-empty. -->
+  <xacro:property name="prefix" value="$(arg arm_prefix)" />
+  <xacro:property name="modified_prefix" value="${prefix + '_' if prefix else ''}" />
+
+  <!-- Base robot (Layer 1) -->
+  <xacro:include
+    filename="$(find diana_description)/robots/$(arg robot_type)/$(arg robot_type).urdf.xacro" />
+
+  <!-- ================================================================ -->
+  <!-- ros2_control hardware interface Macro includes   -->
+  <!-- ================================================================ -->
+  <!-- ros2_control hardware interface -->
+  <xacro:include filename="$(find diana_hardware)/ros2_control/diana_arm.ros2_control.xacro" />
+  <!-- Gazebo hardware-plugin block + gz_ros2_control system (owned by diana_gazebo_bringup) -->
+  <xacro:include filename="$(find diana_gazebo_bringup)/urdf/diana_gazebo_hardware_plugins.xacro" />
+
+  <!-- ================================================================ -->
+  <!-- ros2_control hardware interface (gazebo mode)                    -->
+  <!-- ================================================================ -->
+  <xacro:diana_arm_ros2_control
+    robot_type="$(arg robot_type)"
+    include_effort_command="$(arg gazebo_effort)"
+    include_finger_joint="$(arg hand)"
+    arm_prefix="${modified_prefix}">
+    <hardware_plugin>
+      <xacro:diana_gazebo_hardware_plugin gazebo_effort="$(arg gazebo_effort)" />
+    </hardware_plugin>
+  </xacro:diana_arm_ros2_control>
+
+  <!-- gz_ros2_control system element (sibling of ros2_control) -->
+  <xacro:diana_gazebo_ros2_control_system
+    controller_config="$(arg robot_type)_gazebo_controllers.yaml" />
+
+
+</robot>

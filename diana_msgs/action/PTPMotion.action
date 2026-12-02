@@ -1,4 +1,4 @@
-### This defines a PTPMotion action for controlling a robot using point-to-point motion commands.
+### This defines a PTPMotion action for controlling a Franka robot using point-to-point motion commands.
 # The goal_joint_configuration specifies the desired joint angles.
 float64[] goal_joint_configuration # [rad]
 

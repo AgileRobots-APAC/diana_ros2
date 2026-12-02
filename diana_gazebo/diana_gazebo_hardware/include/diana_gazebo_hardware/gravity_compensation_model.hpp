@@ -18,6 +18,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <iostream>
 
 #include <Eigen/Core>
 #include <pinocchio/multibody/data.hpp>
@@ -37,6 +38,10 @@ namespace diana_gazebo_hardware {
  */
 class GravityCompensationModel {
  public:
+  GravityCompensationModel() : model_(), data_(), joint_configuration_() {
+    std::cout<<"************************************************"<<std::endl;
+    std::cout<<"GravityCompensationModel(): model_.names.size() = "<<model_.names.size()<<std::endl;
+  }
   /**
    * A simulated joint whose position contributes to the gravity configuration.
    */

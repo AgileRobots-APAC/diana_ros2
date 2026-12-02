@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <set>
@@ -22,7 +23,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include <hardware_interface/visibility_control.h>
+#include <realtime_tools/mutex.hpp>
+#include <realtime_tools/realtime_thread_safe_box.hpp>
+
 #include <hardware_interface/hardware_info.hpp>
 #include <hardware_interface/system_interface.hpp>
 #include <hardware_interface/types/hardware_interface_return_values.hpp>
@@ -37,7 +40,8 @@
 #include "diana_hardware/diana_param_service_server.hpp"
 #include "diana_hardware/robot.hpp"
 
-using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
+using CallbackReturn =
+    rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
 
 namespace diana_hardware {
 
@@ -53,47 +57,56 @@ enum class ControlInterface {
 };
 
 class DianaHardwareInterface : public hardware_interface::SystemInterface {
- public:
-  explicit DianaHardwareInterface(const std::shared_ptr<Robot>& robot,
-                                  const std::string& robot_type);
+public:
+  explicit DianaHardwareInterface(const std::shared_ptr<Robot> &robot,
+                                  const std::string &robot_type);
   DianaHardwareInterface();
-  DianaHardwareInterface(const DianaHardwareInterface&) = delete;
-  DianaHardwareInterface& operator=(const DianaHardwareInterface& other) = delete;
-  DianaHardwareInterface& operator=(DianaHardwareInterface&& other) = delete;
-  DianaHardwareInterface(DianaHardwareInterface&& other) = delete;
+  DianaHardwareInterface(const DianaHardwareInterface &) = delete;
+  DianaHardwareInterface &
+  operator=(const DianaHardwareInterface &other) = delete;
+  DianaHardwareInterface &operator=(DianaHardwareInterface &&other) = delete;
+  DianaHardwareInterface(DianaHardwareInterface &&other) = delete;
   ~DianaHardwareInterface() override;
 
   hardware_interface::return_type prepare_command_mode_switch(
-      const std::vector<std::string>& start_interfaces,
-      const std::vector<std::string>& stop_interfaces) override;
+      const std::vector<std::string> &start_interfaces,
+      const std::vector<std::string> &stop_interfaces) override;
   hardware_interface::return_type perform_command_mode_switch(
-      const std::vector<std::string>& start_interfaces,
-      const std::vector<std::string>& stop_interfaces) override;
-  std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
-  std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
-  CallbackReturn on_activate(const rclcpp_lifecycle::State& previous_state) override;
-  CallbackReturn on_deactivate(const rclcpp_lifecycle::State& previous_state) override;
-  hardware_interface::return_type read(const rclcpp::Time& time,
-                                       const rclcpp::Duration& period) override;
-  hardware_interface::return_type write(const rclcpp::Time& time,
-                                        const rclcpp::Duration& period) override;
-  CallbackReturn on_init(const hardware_interface::HardwareInfo& info) override;
+      const std::vector<std::string> &start_interfaces,
+      const std::vector<std::string> &stop_interfaces) override;
+  std::vector<hardware_interface::StateInterface>
+  export_state_interfaces() override;
+  std::vector<hardware_interface::CommandInterface>
+  export_command_interfaces() override;
+  CallbackReturn
+  on_activate(const rclcpp_lifecycle::State &previous_state) override;
+  CallbackReturn
+  on_deactivate(const rclcpp_lifecycle::State &previous_state) override;
+  CallbackReturn
+  on_shutdown(const rclcpp_lifecycle::State &previous_state) override;
+  hardware_interface::return_type read(const rclcpp::Time &time,
+                                       const rclcpp::Duration &period) override;
+  hardware_interface::return_type
+  write(const rclcpp::Time &time, const rclcpp::Duration &period) override;
+  CallbackReturn on_init(const hardware_interface::HardwareInfo &info) override;
   static const size_t kNumberOfJoints = 7;
 
- private:
+private:
   struct InterfaceInfo {
     std::string interface_type;
     size_t size;
-    bool& claim_flag;
+    bool &claim_flag;
   };
 
-  void initializePositionCommands(const franka::RobotState& robot_state);
+  void initializePositionCommands(const franka::RobotState &robot_state);
+  void updateStateInterfaces(const franka::RobotState &robot_state);
 
   // Support Diana ros2 control interface version
   const int kSupportedControlInterfaceMajor = 1;
 
   ControlInterface active_mode_{ControlInterface::None};
   bool needs_initial_command_{true};
+  std::atomic<bool> control_fault_latched_{false};
   double robot_time_state_{0.0};
 
   std::shared_ptr<Robot> robot_;
@@ -114,7 +127,8 @@ class DianaHardwareInterface : public hardware_interface::SystemInterface {
   std::array<double, kNumberOfJoints> hw_efforts_{0, 0, 0, 0, 0, 0, 0};
 
   // Cartesian States
-  std::array<double, 16> cartesian_pose_state_{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  std::array<double, 16> cartesian_pose_state_{1, 0, 0, 0, 0, 1, 0, 0,
+                                               0, 0, 1, 0, 0, 0, 0, 1};
   std::array<double, 2> elbow_state_{0, 0};
 
   // External wrench estimated in stiffness frame (K_F_ext_hat_K)
@@ -130,7 +144,8 @@ class DianaHardwareInterface : public hardware_interface::SystemInterface {
 
   // Pose is represented as a column-major homogeneous transformation matrix.
   const std::string k_HW_IF_CARTESIAN_POSE_COMMAND = "cartesian_pose_command";
-  std::vector<double> hw_cartesian_pose_commands_{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  std::vector<double> hw_cartesian_pose_commands_{1, 0, 0, 0, 0, 1, 0, 0,
+                                                  0, 0, 1, 0, 0, 0, 0, 1};
 
   /**
    * Elbow configuration.
@@ -147,7 +162,7 @@ class DianaHardwareInterface : public hardware_interface::SystemInterface {
   const std::string k_HW_IF_ELBOW_COMMAND = "elbow_command";
   std::vector<double> hw_elbow_command_{0, 0};
 
-  std::map<std::string, std::vector<double>&> command_interface_map_{
+  std::map<std::string, std::vector<double> &> command_interface_map_{
       {hardware_interface::HW_IF_EFFORT, hw_effort_commands_},
       {hardware_interface::HW_IF_POSITION, hw_position_commands_},
       {hardware_interface::HW_IF_VELOCITY, hw_velocity_commands_},
@@ -155,18 +170,23 @@ class DianaHardwareInterface : public hardware_interface::SystemInterface {
       {k_HW_IF_CARTESIAN_POSE_COMMAND, hw_cartesian_pose_commands_},
       {k_HW_IF_ELBOW_COMMAND, hw_elbow_command_}};
 
-  std::array<std::string, 2> hw_elbow_command_names_{"joint_3_position", "joint_4_sign"};
+  std::array<std::string, 2> hw_elbow_command_names_{"joint_3_position",
+                                                     "joint_4_sign"};
 
-  std::array<std::string, 2> elbow_state_names_{"joint_3_position", "joint_4_sign"};
+  std::array<std::string, 2> elbow_state_names_{"joint_3_position",
+                                                "joint_4_sign"};
 
   const std::string k_HW_IF_ELBOW_STATE = "elbow_state";
   const std::string k_HW_IF_CARTESIAN_POSE_STATE = "cartesian_pose_state";
 
   const std::vector<InterfaceInfo> command_interfaces_info_;
 
-  franka::RobotState hw_diana_robot_state_;
-  franka::RobotState* hw_diana_robot_state_addr_ = &hw_diana_robot_state_;
-  Model* hw_diana_model_ptr_ = nullptr;
+  // Latest RobotState for controllers/broadcasters. set from read(); consumers
+  // copy under the box mutex via try_get()/get() — safe for multiple readers.
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState> robot_state_box_;
+  realtime_tools::RealtimeThreadSafeBox<franka::RobotState>
+      *robot_state_box_ptr_ = &robot_state_box_;
+  Model *hw_diana_model_ptr_ = nullptr;
   franka::Duration robot_time_;
 
   bool effort_interface_claimed_ = false;
@@ -180,11 +200,13 @@ class DianaHardwareInterface : public hardware_interface::SystemInterface {
 
   std::string robot_ip_;
   std::string robot_type_{"diana3"};
-  std::string prefix_;
+  std::string prefix_; // Prefix for joint names in dual-arm setups (e.g.,
+                       // "left_", "right_")
   const std::string k_robot_state_interface_name{"robot_state"};
   const std::string k_robot_model_interface_name{"robot_model"};
   const size_t max_number_start_interfaces = 45;
+  realtime_tools::prio_inherit_mutex control_mutex_;
 
   std::unordered_set<std::string> exported_command_interfaces_;
 };
-}  // namespace diana_hardware
+} // namespace diana_hardware

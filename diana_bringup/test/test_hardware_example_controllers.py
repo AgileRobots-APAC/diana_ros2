@@ -13,13 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-import pathlib
+from pathlib import Path
 import tempfile
 import unittest
 
 from ament_index_python.packages import get_package_share_directory
-from diana_bringup import launch_utils
+import yaml
+
 from launch import (
     actions,
     event_handlers,
@@ -31,7 +31,6 @@ import launch_ros.substitutions
 import launch_testing
 import launch_testing.actions
 import rclpy
-import yaml
 
 
 def put_parameter_in_between_parameters(parameter, parameters):
@@ -49,7 +48,7 @@ initialize_step = {
 
 parameters = [
     {
-        'controller_name': 'cartesian_elbow_example_controller',
+        'controller_name': 'cartesian_pose_elbow_example_controller',
         'config_file_name': 'test_0.config.yaml',
     },
     {
@@ -134,40 +133,31 @@ full_test_parameters = put_parameter_in_between_parameters(initialize_step, para
 
 
 def include_example_launch(context, controller_name, config_file_name):
+    """Select the requested arm model without editing installed test fixtures."""
     robot_type = substitutions.LaunchConfiguration('robot_type').perform(context)
-    configs = launch_utils.load_yaml(
-        os.path.join(
-            get_package_share_directory('diana_bringup'), 'test', 'config', config_file_name
-        )
-    )
+    config_path = Path(get_package_share_directory('diana_bringup')) / 'test' / 'config' / config_file_name
+    with config_path.open(encoding='utf-8') as stream:
+        configs = yaml.safe_load(stream)
     for config in configs.values():
         config['robot_type'] = robot_type
-    with tempfile.NamedTemporaryFile(
-        'w', prefix=f'{robot_type}_', suffix=f'_{config_file_name}', delete=False
-    ) as config_file:
+    with tempfile.NamedTemporaryFile(mode='w', prefix='diana_hardware_test_',
+                                     suffix='.yaml', delete=False) as config_file:
         yaml.safe_dump(configs, config_file)
-
+    temporary_path = Path(config_file.name)
     return [
+        actions.RegisterEventHandler(event_handlers.OnShutdown(
+            on_shutdown=lambda *_: temporary_path.unlink(missing_ok=True))),
         actions.IncludeLaunchDescription(
             launch_description_sources.PythonLaunchDescriptionSource(
-                substitutions.PathJoinSubstitution(
-                    [
-                        launch_ros.substitutions.FindPackageShare('diana_bringup'),
-                        'launch',
-                        'example.launch.py',
-                    ]
-                )
-            ),
+                substitutions.PathJoinSubstitution([
+                    launch_ros.substitutions.FindPackageShare('diana_bringup'),
+                    'launch', 'diana.example_controllers.launch.py',
+                ])),
             launch_arguments={
-                'robot_config_file': config_file.name,
+                'robot_config_file': str(temporary_path),
                 'controller_names': controller_name,
                 'robot_ips': substitutions.LaunchConfiguration('robot_ip'),
             }.items(),
-        ),
-        actions.RegisterEventHandler(
-            event_handlers.OnShutdown(
-                on_shutdown=lambda *_: pathlib.Path(config_file.name).unlink(missing_ok=True)
-            )
         ),
     ]
 
@@ -175,15 +165,10 @@ def include_example_launch(context, controller_name, config_file_name):
 @launch_testing.parametrize('test_parameter', full_test_parameters)
 def generate_test_description(test_parameter):
     """Generate the test launch descriptions."""
-    controller_name = test_parameter['controller_name']
-    config_file_name = test_parameter['config_file_name']
-
     robot_ip_parameter_name = 'robot_ip'
-    robot_type_parameter_name = 'robot_type'
-
     example_launch_description = actions.OpaqueFunction(
         function=include_example_launch,
-        args=[controller_name, config_file_name],
+        args=[test_parameter['controller_name'], test_parameter['config_file_name']],
     )
 
     test_description = (
@@ -194,8 +179,8 @@ def generate_test_description(test_parameter):
                     description='Hostname or IP address of the robot (required).',
                 ),
                 actions.DeclareLaunchArgument(
-                    robot_type_parameter_name,
-                    description='Type of the Diana robot: diana3, diana7 or diana7g2 (required).',
+                    'robot_type', choices=['diana3', 'diana7', 'diana7g2'],
+                    description='Diana model for the real hardware test.',
                 ),
                 example_launch_description,
                 actions.TimerAction(period=3.0, actions=[launch_testing.actions.ReadyToTest()]),
@@ -213,7 +198,7 @@ class TestExampleController(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Initialize the ROS context."""
-        rclpy.init()
+        rclpy.init(args=[])
 
     @classmethod
     def tearDownClass(cls):
@@ -222,6 +207,19 @@ class TestExampleController(unittest.TestCase):
 
     def test_has_no_error(self, proc_output):
         """Check if any error messages have been logged."""
-        has_no_error = not proc_output.waitFor('ERROR', timeout=5, stream='stderr')
+        # Collect all output text from all processes
+        output_lines = []
+        for event in proc_output:
+            text = event.text.decode('utf-8', errors='replace') \
+                if isinstance(event.text, bytes) else event.text
+            output_lines.append(text)
 
-        assert has_no_error, 'Found [ERROR] log messages in launch output'
+        all_output = '\n'.join(output_lines)
+
+        lines_with_errors = [
+            line for line in all_output.split('\n')
+            if '[ERROR]' in line
+        ]
+
+        assert len(lines_with_errors) == 0, \
+            f'Found [ERROR] log messages in launch output: {lines_with_errors}'

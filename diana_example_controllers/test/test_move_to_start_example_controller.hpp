@@ -21,7 +21,7 @@
 
 #include "gtest/gtest.h"
 
-#include "diana_example_controllers/move_to_start_example_controller.hpp"
+#include "diana_example_controllers/diana/move_to_start_example_controller.hpp"
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 

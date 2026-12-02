@@ -1,11 +1,11 @@
 {
-    "name": "${localWorkspaceFolderBasename}_humble",
+    "name": "${localWorkspaceFolderBasename}_jazzy",
     "privileged": true,
     "remoteUser": "user",
     "dockerComposeFile": "../docker-compose.yml",
-    "service": "diana_ros2_humble",
+    "service": "diana_ros2_jazzy",
     "workspaceFolder": "/ros2_ws",
-    "initializeCommand": "echo \"USER_UID=$(id -u $USER)\nUSER_GID=$(id -g $USER)\nCONTAINER_NAME=$(basename $(pwd))_humble\" > .env",
+    "initializeCommand": "echo \"USER_UID=$(id -u $USER)\nUSER_GID=$(id -g $USER)\nCONTAINER_NAME=$(basename $(pwd))_jazzy\" > .env",
     "customizations": {
         "vscode": {
             "extensions": [
@@ -18,7 +18,7 @@
             ],
             "settings": {
                 "python.analysis.extraPaths": [
-                    "/opt/ros/humble/lib/python3.10/site-packages"
+                    "/opt/ros/jazzy/lib/python3.12/site-packages"
                 ],
                 "terminal.integrated.defaultProfile.linux": "bash",
                 "terminal.integrated.profiles.linux": { "bash": { "path": "/bin/bash" } }

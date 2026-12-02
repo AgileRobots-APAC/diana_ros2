@@ -1,5 +1,4 @@
-# Copyright (c) 2025 Franka Robotics GmbH
-# Copyright (c) 2026 Agile Robots SE (modifications: adapted for Diana robots)
+#  Copyright (c) 2026 Agile Robots SE
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -15,23 +14,25 @@
 
 ############################################################################
 # Parameters:
-# robot_type: ID of the type of arm used (default: '')
+# robot_type: ID of the type of arm used (default: 'diana7')
 # arm_prefix: Prefix for arm topics (default: '')
 # namespace: Namespace for the robot (default: '')
-# robot_ip: Hostname or IP address of the robot (default: '172.16.0.3')
+# robot_ip: Hostname or IP address of the robot (default: '192.168.10.75')
 # load_gripper: Use Diana Gripper as an end-effector (default: 'false')
 # use_fake_hardware: Use fake hardware (default: 'false')
 # fake_sensor_commands: Fake sensor commands (default: 'false')
 # joint_state_rate: Rate for joint state publishing in Hz (default: '30')
+# load_diana_robot_state_broadcaster: Load diana_robot_state_broadcaster
+#                                      (default: 'true'). Set to 'false' for
+#                                      robots that do not support it.
 #
 # The diana.launch.py launch file provides a robust and flexible interface
-# for launching core Diana Robot components, including robot_state_publisher,
+# for launching core Diana Robotics components, including robot_state_publisher,
 # ros2_control_node, joint_state_publisher, joint_state_broadcaster,
-# diana_robot_state_broadcaster, and optionally diana_gripper, with support
+# diana_robot_state_broadcaster (when supported), with support
 # for both namespaced and non-namespaced environments.
 # Example:
-# ros2 launch diana_bringup diana.launch.py \
-#   robot_type:=diana3 namespace:=NS1 robot_ip:=192.168.10.75
+# ros2 launch diana_bringup diana.launch.py robot_type:=diana7 namespace:=NS1 robot_ip:=192.168.10.75
 
 # This is an error prone commandline, you may prefer to write the parameters into a YAML file like:
 #   diana_bringup/config/diana.config.yaml
@@ -39,7 +40,7 @@
 # In that case, it's not possible to specify the parameters on the command line,
 # since each parameter would have to be somehow isolated or prefixed by the namespace.
 # then later parsed by the launch file.
-# See: example.launch.py for more details.
+# See: diana.example_controllers.launch.py for more details.
 #
 # You may wish to experiment with the namespace parameter to see how it affects topic names
 # and service names. The default namespace is empty, which means that the
@@ -50,35 +51,34 @@
 # To see the difference you can run the following command:
 #   ros2 topic list | grep joint_states
 #   ros2 service list | grep controller_manager
-# This becomes usefull for example when you require multiple Diana series robots doing
+# This becomes usefull for example when you require multiple Diana robots doing
 # possibly different but related tasks. So, you might have the "PICK" and "PLACE" robots
 # in the same workspace, but they are not supposed to interfere with each other.
 #
 # This script generates a URDF file using the specified xacro file to configure the robot
 # description and integrates with controllers.yaml for controller management.
-# It is designed to be called (included) by higher-level launch files, such as example.launch.py,
+# It is designed to be called (included) by higher-level launch files, such as diana.example_controllers.launch.py,
 # which will, by default, rely upon diana.config.yaml for robot-specific parameters.
-# RViz is not launched by this script but can be included by higher-level launch files
-# if use_rviz is enabled. Ensure urdf_file parameter (a xacro file) exists in
-# diana_bringup/urdf to avoid runtime errors.
+# RViz is optional and is disabled by default in this launch.
 #
 # This approach improves upon earlier launch scripts, which often lacked namespace
 # support and were less modular, offering a more consistent and maintainable solution.
 # While some may prefer the older scripts for their simplicity in specific scenarios,
-# diana.launch.py enhances flexibility and scalability for diverse Diana robots
+# diana.launch.py enhances flexibility and scalability for diverse Diana Robotics
 # applications.
 ############################################################################
 
 
-import xacro
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.actions import OpaqueFunction, Shutdown
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.conditions import UnlessCondition, IfCondition
+from launch.actions import (
+    DeclareLaunchArgument,
+    OpaqueFunction,
+    Shutdown,
+)
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+import xacro
 
 # Generates the "default" nodes (controller_manager, robot_state_publisher, etc.)
 # for the Diana robot. This function is called by the main launch file.
@@ -86,119 +86,133 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_robot_nodes(context):
-    load_gripper_launch_configuration = LaunchConfiguration('load_gripper').perform(
+    load_gripper_launch_configuration = LaunchConfiguration("load_gripper").perform(
         context
     )
-    load_gripper = load_gripper_launch_configuration.lower() == 'true'
-    robot_type = LaunchConfiguration('robot_type').perform(context)
-    arm_prefix = LaunchConfiguration('arm_prefix').perform(context)
+    load_gripper = load_gripper_launch_configuration.lower() == "true"
+    robot_type = LaunchConfiguration("robot_type").perform(context)
+    arm_prefix = LaunchConfiguration("arm_prefix").perform(context)
     urdf_path = PathJoinSubstitution(
         [
-            FindPackageShare('diana_bringup'),
-            'urdf',
-            'diana_arm.urdf.xacro',
+            FindPackageShare("diana_bringup"),
+            "urdf",
+            "diana.urdf.xacro",
         ]
     ).perform(context)
     robot_description = xacro.process_file(
         urdf_path,
         mappings={
-            'robot_type': LaunchConfiguration('robot_type').perform(context),
-            'arm_prefix': LaunchConfiguration('arm_prefix').perform(context),
-            'robot_ip': LaunchConfiguration('robot_ip').perform(context),
-            'hand': load_gripper_launch_configuration,
-            'use_fake_hardware': LaunchConfiguration('use_fake_hardware').perform(
+            "robot_type": LaunchConfiguration("robot_type").perform(context),
+            "arm_prefix": LaunchConfiguration("arm_prefix").perform(context),
+            "robot_ip": LaunchConfiguration("robot_ip").perform(context),
+            "hand": load_gripper_launch_configuration,
+            "use_fake_hardware": LaunchConfiguration("use_fake_hardware").perform(
                 context
             ),
-            'fake_sensor_commands': LaunchConfiguration('fake_sensor_commands').perform(
+            "fake_sensor_commands": LaunchConfiguration("fake_sensor_commands").perform(
                 context
             ),
         },
-    ).toprettyxml(indent='  ')
+    ).toprettyxml(indent="  ")
 
-    namespace = LaunchConfiguration('namespace').perform(context)
+    namespace = LaunchConfiguration("namespace").perform(context)
 
-    controllers_yaml = LaunchConfiguration('controllers_yaml').perform(context)
+    controllers_yaml = LaunchConfiguration("controllers_yaml").perform(context)
 
-    joint_state_publisher_sources = [
-        'diana/joint_states',
-        'diana_gripper/joint_states',
-    ]
-    joint_state_rate = int(LaunchConfiguration('joint_state_rate').perform(context))
+    joint_state_publisher_sources = ["diana/joint_states"]
+    if str(load_gripper).lower() == "true":
+        joint_state_publisher_sources.append("diana_gripper/joint_states")
+    joint_state_rate = int(LaunchConfiguration("joint_state_rate").perform(context))
 
     nodes = [
         Node(
-            package='robot_state_publisher',
-            executable='robot_state_publisher',
+            package="robot_state_publisher",
+            executable="robot_state_publisher",
             namespace=namespace,
-            parameters=[{'robot_description': robot_description}],
-            output='screen',
+            parameters=[{"robot_description": robot_description}],
+            output="screen",
         ),
         Node(
-            package='controller_manager',
-            executable='ros2_control_node',
+            package="controller_manager",
+            executable="ros2_control_node",
             namespace=namespace,
             parameters=[
                 controllers_yaml,
-                {'robot_description': robot_description},
-                {'robot_type': robot_type},
-                {'load_gripper': load_gripper},
-                {'arm_prefix': arm_prefix},
+                {"robot_type": robot_type},
+                {"load_gripper": load_gripper},
+                {"arm_prefix": arm_prefix},
             ],
-            remappings=[('joint_states', joint_state_publisher_sources[0])],
-            output='screen',
+            output="screen",
             on_exit=Shutdown(),
         ),
         Node(
-            package='joint_state_publisher',
-            executable='joint_state_publisher',
-            name='joint_state_publisher',
+            package="joint_state_publisher",
+            executable="joint_state_publisher",
+            name="joint_state_publisher",
             namespace=namespace,
             parameters=[
                 {
-                    'source_list': joint_state_publisher_sources,
-                    'rate': joint_state_rate,
-                    'use_robot_description': False,
+                    "source_list": joint_state_publisher_sources,
+                    "rate": joint_state_rate,
                 }
             ],
-            output='screen',
+            output="screen",
         ),
         Node(
-            package='controller_manager',
-            executable='spawner',
+            package="controller_manager",
+            executable="spawner",
             namespace=namespace,
-            arguments=['joint_state_broadcaster'],
-            output='screen',
-        ),
-        Node(
-            package='controller_manager',
-            executable='spawner',
-            namespace=namespace,
-            arguments=['diana_robot_state_broadcaster'],
-            condition=UnlessCondition(LaunchConfiguration('use_fake_hardware')),
-            output='screen',
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [
-                    PathJoinSubstitution(
-                        [
-                            FindPackageShare('diana_gripper'),
-                            'launch',
-                            'gripper.launch.py',
-                        ]
-                    )
-                ]
-            ),
-            launch_arguments={
-                'namespace': namespace,
-                'robot_ip': LaunchConfiguration('robot_ip').perform(context),
-                'use_fake_hardware': LaunchConfiguration('use_fake_hardware').perform(
-                    context
-                ),
-            }.items(),
-            condition=IfCondition(LaunchConfiguration('load_gripper')),
+            arguments=[
+                "joint_state_broadcaster",
+                "--param-file",
+                controllers_yaml,
+                "--controller-ros-args",
+                f"--remap joint_states:={joint_state_publisher_sources[0]}",
+            ],
+            output="screen",
         ),
     ]
+
+    load_broadcaster = (
+        LaunchConfiguration("load_diana_robot_state_broadcaster")
+        .perform(context)
+        .lower()
+        == "true"
+    )
+    use_fake_hardware = (
+        LaunchConfiguration("use_fake_hardware").perform(context).lower() == "true"
+    )
+    if load_broadcaster and not use_fake_hardware:
+        nodes.append(
+            Node(
+                package="controller_manager",
+                executable="spawner",
+                namespace=namespace,
+                arguments=["diana_robot_state_broadcaster", "--param-file", controllers_yaml],
+                output="screen",
+            ),
+        )
+
+    use_rviz = LaunchConfiguration("use_rviz").perform(context)
+    if use_rviz.lower() == "true":
+        nodes.append(
+            Node(
+                package="rviz2",
+                executable="rviz2",
+                name="rviz2",
+                arguments=[
+                    "--display-config",
+                    PathJoinSubstitution(
+                        [
+                            FindPackageShare("diana_bringup"),
+                            "rviz",
+                            "diana.visualize.rviz",
+                        ]
+                    ),
+                ],
+                output="screen",
+            )
+        )
 
     return nodes
 
@@ -210,43 +224,54 @@ def generate_robot_nodes(context):
 def generate_launch_description():
     launch_args = [
         DeclareLaunchArgument(
-            'robot_type', default_value='', description='ID of the type of arm used'
+            "robot_type",
+            default_value="diana3",
+            description="ID of the type of arm used",
         ),
         DeclareLaunchArgument(
-            'arm_prefix', default_value='', description='Prefix for arm topics'
+            "arm_prefix", default_value="", description="Prefix for arm topics"
         ),
         DeclareLaunchArgument(
-            'namespace', default_value='', description='Namespace for the robot'
+            "namespace", default_value="", description="Namespace for the robot"
         ),
         DeclareLaunchArgument(
-            'robot_ip',
-            default_value='192.168.10.76',
-            description='Hostname or IP address of the robot',
+            "robot_ip",
+            default_value="192.168.10.75",
+            description="Hostname or IP address of the robot",
         ),
         DeclareLaunchArgument(
-            'load_gripper',
-            default_value='false',
-            description='Use Diana Gripper as an end-effector',
+            "load_gripper",
+            default_value="false",
+            description="Use Diana Gripper as an end-effector",
         ),
         DeclareLaunchArgument(
-            'use_fake_hardware', default_value='false', description='Use fake hardware'
+            "use_fake_hardware", default_value="false", description="Use fake hardware"
         ),
         DeclareLaunchArgument(
-            'fake_sensor_commands',
-            default_value='false',
-            description='Fake sensor commands',
+            "fake_sensor_commands",
+            default_value="false",
+            description="Fake sensor commands",
         ),
         DeclareLaunchArgument(
-            'joint_state_rate',
-            default_value='30',
-            description='Rate for joint state publishing (Hz)',
+            "use_rviz", default_value="false", description="Use rviz for visualization"
         ),
         DeclareLaunchArgument(
-            'controllers_yaml',
+            "joint_state_rate",
+            default_value="30",
+            description="Rate for joint state publishing (Hz)",
+        ),
+        DeclareLaunchArgument(
+            "load_diana_robot_state_broadcaster",
+            default_value="true",
+            description="Load diana_robot_state_broadcaster (default: true). "
+            "Set to false for robots that do not support it.",
+        ),
+        DeclareLaunchArgument(
+            "controllers_yaml",
             default_value=PathJoinSubstitution(
-                [FindPackageShare('diana_bringup'), 'config', 'controllers.yaml']
+                [FindPackageShare("diana_bringup"), "config", "controllers.yaml"]
             ),
-            description='Override the default controllers.yaml file.',
+            description="Override the default controllers.yaml file.",
         ),
     ]
 
