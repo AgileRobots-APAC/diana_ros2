@@ -14,7 +14,6 @@ endif()
 option(CHECK_TIDY "Adds clang-tidy tests" OFF)
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
-    Franka
     builtin_interfaces
     std_msgs
     rclcpp
@@ -30,11 +29,9 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-find_package(Franka 0.18.2 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
-  if(NOT Dependency STREQUAL "Franka")
-    find_package(${Dependency} REQUIRED)
-  endif()
+  find_package(${Dependency} REQUIRED)
 endforeach()
 
 find_package(Eigen3 REQUIRED)
@@ -51,9 +48,9 @@ add_library(
 target_include_directories(
   diana_semantic_components PRIVATE include ${EIGEN3_INCLUDE_DIRS})
 
-target_link_libraries(diana_semantic_components Franka::Franka Eigen3::Eigen)
+target_link_libraries(diana_semantic_components Eigen3::Eigen)
 
-ament_target_dependencies(diana_semantic_components ${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_target_dependencies(diana_semantic_components Diana ${THIS_PACKAGE_INCLUDE_DEPENDS})
 
 install(TARGETS diana_semantic_components DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)
@@ -92,12 +89,12 @@ if(BUILD_TESTING)
     diana_semantic_components
   )
   ament_target_dependencies(test_diana_robot_state
+    Diana
     controller_interface
     hardware_interface
     diana_msgs
     sensor_msgs
     geometry_msgs
-    Franka
   )
   ament_add_gmock(test_diana_robot_model test/diana_robot_model_test.cpp)
   target_include_directories(test_diana_robot_model PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -106,12 +103,12 @@ if(BUILD_TESTING)
     diana_semantic_components
   )
   ament_target_dependencies(test_diana_robot_model
+    Diana
     controller_interface
     hardware_interface
     diana_msgs
     sensor_msgs
     geometry_msgs
-    Franka
   )
 
   ament_add_gmock(
@@ -171,5 +168,5 @@ endif()
 
 ament_export_include_directories(include)
 ament_export_libraries(diana_semantic_components)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_export_dependencies(Diana ${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_package()

@@ -27,6 +27,12 @@ if(BUILD_TESTING)
   find_package(ament_cmake_ros REQUIRED)
   ament_lint_auto_find_test_dependencies()
 
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(
+    test_moveit_launch_logic
+    test/test_moveit_launch_logic.py
+  )
+
   # Run the launch test under an isolated ROS_DOMAIN_ID so its move_group,
   # controller_manager and topic graph cannot collide with other packages'
   # ROS graph integration tests running in parallel.

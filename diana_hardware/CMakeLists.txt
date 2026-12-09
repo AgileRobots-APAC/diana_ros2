@@ -20,7 +20,7 @@ find_package(diana_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
-find_package(Franka 0.18.2 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(realtime_tools REQUIRED)
 find_package(tinyxml2 REQUIRED)
@@ -45,7 +45,7 @@ target_compile_definitions(diana_hardware PRIVATE NON_POLLING)
 ament_target_dependencies(
         diana_hardware
         hardware_interface
-        Franka
+        Diana
         pluginlib
         rclcpp
         rclcpp_action
@@ -117,5 +117,6 @@ ament_export_dependencies(
         rclcpp
         std_srvs
         realtime_tools
+        Diana
 )
 ament_package()

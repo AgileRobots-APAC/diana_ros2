@@ -2,47 +2,25 @@
 
 > **Migration notice:** `diana_ros2` was migrated from
 > [`franka_ros2`](https://github.com/frankarobotics/franka_ros2) to support
-> Diana arms that communicate through `libfranka`. The repository follows
+> Diana arms that communicate through `libdiana`. The repository follows
 > the upstream package structure, with robot descriptions, messages,
 > hardware interfaces, controllers, MoveIt configuration, and Gazebo
 > bringup adapted for Diana robots.
 >
 > **Note:** `diana_ros2` is not officially supported on Windows.
 
-> ### ⚠️ IMPORTANT: libfranka is built for ONE Diana arm type
+> **Diana model selection**
 >
-> The joint, Cartesian, and elbow rate limits differ between Diana3, Diana7,
-> and Diana7G2. The
-> [Diana libfranka overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay)
-> selects those limits at compile time. The `robot_type` launch argument
-> selects the robot model and configuration at runtime.
+> A single build supports Diana3, Diana7, and Diana7G2. Select the model at
+> launch time using `robot_type` or the robot configuration YAML, depending
+> on the launch file. `libdiana` uses the selected model's rate limits and
+> checks it against the model reported by the physical robot.
 >
-> - Before building for a **physical robot**, run
->   `bash src/scripts/select_diana_arm.sh <arm>` with `diana3`, `diana7`,
->   or `diana7g2`. Importing the overlay tag alone does not apply the patch.
-> - **When switching to a different physical arm model, apply the matching
->   patch and rebuild `libfranka` and its dependent packages.**
-> - Use the same model for the build and for every physical arm connected
->   through that build. Mixed-model real-hardware setups are outside the scope
->   of the static per-arm build.
-> - Fake hardware and Gazebo examples can use any supported Diana arm type
->   without changing the arm patch. However, Diana Duo is temporarily
->   restricted to two identical arm types in all configurations until
->   libfranka supports dynamic robot type selection.
+> Replace `<diana3/diana7/diana7g2>` in example commands with one supported
+> model identifier, for example `robot_type:=diana3`.
 >
-> **Robot model selection in this README**
->
-> Diana3 is the reference model used in the configuration examples.
-> Supported model identifiers are `diana3`, `diana7`, and `diana7g2`.
->
-> In commands, `<diana3/diana7/diana7g2>` is a placeholder: replace the entire
-> placeholder, including the angle brackets, with exactly one supported model.
-> For example, use `robot_type:=diana3` for Diana3.
->
-> For physical hardware, the connected robot model, the arm patch used to
-> build libfranka, and the model selected by the launch argument or YAML
-> configuration must all match. Changing a launch argument or YAML file does
-> not change the limits compiled into libfranka.
+> To switch to a different physical robot, update the model and IP address
+> before launching again. The same build can be reused.
 
 ## Table of Contents
 
@@ -53,7 +31,7 @@
   - [Prerequisites](#prerequisites)
   - [Local Machine Installation](#local-machine-installation)
   - [Docker Container Installation](#docker-container-installation)
-  - [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka)
+  - [Diana arm types and rate limits](#diana-arm-types-and-rate-limits)
   - [Switch to a different real robot](#switch-to-a-different-real-robot)
 - [Test the Setup](#test-the-setup)
   - [Run a sample ROS 2 application](#run-a-sample-ros-2-application)
@@ -68,7 +46,7 @@
     - [Run Diana Duo with MoveIt and Gazebo](#run-diana-duo-with-moveit-and-gazebo)
 - [Test the Build](#test-the-build)
 - [Troubleshooting](#troubleshooting)
-  - [libfranka UDP receive timeout](#libfranka-udp-receive-timeout)
+  - [UDP receive timeout](#udp-receive-timeout)
   - [Gazebo or visualization does not start](#gazebo-or-visualization-does-not-start)
 - [Contributing](#contributing)
 - [License](#license)
@@ -76,7 +54,7 @@
 
 ## About
 
-`diana_ros2` integrates Diana arms with ROS 2 through `libfranka` and
+`diana_ros2` integrates Diana arms with ROS 2 through `libdiana` and
 `ros2_control`. The `jazzy` branch targets **ROS 2 Jazzy on Ubuntu 24.04**.
 
 | Robot type | Degrees of freedom | Payload |
@@ -89,8 +67,7 @@ The stack supports single-arm and dual-arm (Diana Duo) configurations, including
 hardware bringup, example controllers, MoveIt 2, and Gazebo.
 
 Diana Duo currently requires two identical arm types for hardware bringup,
-fake hardware, MoveIt 2, and Gazebo. Mixed arm types are temporarily
-disabled due to the static robot type selection in libfranka.
+fake hardware, MoveIt 2, and Gazebo. 
 
 The examples below use the arm-only configurations. The repository provides a
 `Dockerfile` and `docker-compose.yml` for a reproducible Jazzy environment.
@@ -111,7 +88,7 @@ Docker is recommended when the host runs a different Ubuntu release.
 | `diana_gazebo` | Gazebo bringup (`diana_gazebo_bringup`) and Gazebo hardware interface (`diana_gazebo_hardware`). |
 | `diana_selfcollision` | Self-collision monitor used by Diana Duo bringup. |
 | `diana_ros2` | Meta package that pulls in the whole stack. |
-| `libfranka` | Cloned as a dependency through [diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay) (see `dependency.repos`): the versioned overlay tag, together with one per-arm Diana patch, selects the upstream libfranka version and builds it for a single arm type. |
+| `libdiana` | Diana hardware communication library. Imported from [libfranka_for_diana](https://github.com/AgileRobots-APAC/libfranka_for_diana) at the version pinned in `dependency.repos`. One build supports all listed Diana arm models. |
 
 ## Caution
 
@@ -180,30 +157,25 @@ source /opt/ros/jazzy/setup.sh
    ```bash
    vcs import src < src/dependency.repos --recursive --skip-existing
    ```
-   `--recursive` is required: it also clones the `libfranka` submodule of
-   `diana_libfranka_overlay`.
+   This imports `libfranka_for_diana` (ROS package `libdiana`),
+   `diana_description`, and the other dependencies listed in
+   `dependency.repos`, using their specified versions.
 
-4. **Select your Diana arm and patch libfranka (required for real robots):**
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
-   ```
-   The script must run before the first build. Without it, libfranka is built
-   unpatched, with the upstream Franka FR3 limits. See
-   [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
-
-5. **Detect and install project dependencies:**
+4. **Detect and install project dependencies:**
    ```bash
    rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
    ```
 
-6. **Build:**
+5. **Build:**
    ```bash
    # use the --symlinks option to reduce disk usage, and facilitate development.
    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
    ```
 
-7. **Adjust Environment:**
+   `BUILD_TESTS=OFF` disables the dependency library's own test suite.
+   ROS package tests use the separate `BUILD_TESTING` option.
+   
+6. **Adjust Environment:**
    ```bash
    # Adjust environment to recognize packages and dependencies in your newly built ROS 2 workspace.
    source install/setup.sh
@@ -255,17 +227,9 @@ the setup guide from
    ```bash
    docker exec -it diana_ros2 /bin/bash
    ```
-   The container entrypoint already runs `vcs import` to clone the latest
-   dependencies into `/ros2_ws/src`.
-
-6. **Select your Diana arm and patch libfranka (required for real robots):**
-
-   Inside the container, from `/ros2_ws`:
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
-   ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
+   The container entrypoint imports missing dependencies into `/ros2_ws/src`
+   using the versions specified in `dependency.repos`. Existing checkouts
+   are skipped.
 
 7. **Build the workspace:**
    ```bash
@@ -292,167 +256,58 @@ the setup guide from
 
    The container will be built automatically, as required.
 
-4. **Select your Diana arm and patch libfranka (required for real robots):**
-
-   Open a terminal in `/ros2_ws` and run:
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
-   ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka).
-
-5. **Build the workspace:**
+4. **Build the workspace:**
    ```bash
    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
    ```
 
-6. **Source the built workspace environment:**
+5. **Source the built workspace environment:**
    ```bash
    source install/setup.bash
    ```
 
+### Diana arm types and rate limits
 
-### Select the Diana arm for libfranka
+`dependency.repos` imports
+[libfranka_for_diana](https://github.com/AgileRobots-APAC/libfranka_for_diana)
+at tag `v1.0.0` into `src/libfranka_for_diana`. Its ROS package name is
+`libdiana`, and its CMake package name is `Diana`. The headers and the
+`franka::` C++ namespace are retained.
 
-> ⚠️ **The arm type is fixed when libfranka is compiled.** Build for the arm you
-> will actually connect to, and rebuild whenever you switch arms (see
-> [Switch to a different real robot](#switch-to-a-different-real-robot)).
+The library provides model-specific joint, Cartesian, and elbow rate limits.
+The hardware interface selects the arm type at runtime from `robot_type`,
+supplied through launch arguments or the robot configuration YAML:
 
-`dependency.repos` clones
-[diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay)
-to `src/diana_libfranka_overlay` and pins it to a versioned tag. The tag encodes
-both the overlay release and the upstream libfranka version, and ends with the
-target arm. The script reads the exact tag from `dependency.repos` and replaces
-only its arm suffix. Updating `dependency.repos` is therefore sufficient when
-the overlay or libfranka version changes.
+| Real robot | `robot_type` | libdiana arm type |
+|---|---|---|
+| Diana3 | `diana3` | `franka::ArmType::kDiana3` |
+| Diana7 | `diana7` | `franka::ArmType::kDiana7` |
+| Diana7G2 | `diana7g2` | `franka::ArmType::kDiana7G2` |
 
-The overlay contains upstream libfranka as a git submodule
-(`src/diana_libfranka_overlay/libfranka`, the package colcon builds) and one
-patch per arm. The patch replaces `include/franka/rate_limiting.h` with the
-limits for that arm.
+When the hardware interface connects to the robot:
 
-For example, if `dependency.repos` pins
-`v1.2.0-libfranka0.22.0-diana3`, selecting `diana7` checks out
-`v1.2.0-libfranka0.22.0-diana7`.
+- an unsupported `robot_type` stops it with an `Invalid 'robot_type' parameter`
+  error;
+- a `robot_type` that does not match the robot type reported by the connected
+  robot stops it with an error as well, so the limits of the wrong arm are never
+  applied.
 
-| Real robot | `robot_type` / script argument | Overlay tag | Patch |
-|---|---|---|---|
-| Diana3 | `diana3` | `<release>-libfranka<libfranka-version>-diana3` | `patches/diana3.patch` |
-| Diana7 | `diana7` | `<release>-libfranka<libfranka-version>-diana7` | `patches/diana7.patch` |
-| Diana7G2 | `diana7g2` | `<release>-libfranka<libfranka-version>-diana7g2` | `patches/diana7g2.patch` |
 
-Use `scripts/select_diana_arm.sh` to select the arm. Run it from the workspace
-root (`~/diana_ros2_ws` locally, `/ros2_ws` in Docker):
+A single workspace build supports all three models. No arm-selection
+script or rebuild is required when switching models.
 
-```bash
-src/scripts/select_diana_arm.sh diana3     # or diana7 / diana7g2
-```
-
-The script:
-
-1. removes the previously applied arm patch from the libfranka submodule;
-2. reads the overlay tag from `dependency.repos`, replaces its arm suffix with
-   the requested arm, and checks out that tag and its pinned libfranka commit;
-3. applies `patches/<arm>.patch`;
-4. checks that `rate_limiting.h` now holds the limits for `<arm>`, and prints
-   the rebuild command.
-
-It does not delete your own work. If the libfranka submodule or the overlay
-has changes that are not a Diana arm patch, it stops and lists them. Save them,
-then re-run with `--force` to discard the libfranka changes.
-
-Other useful options (see `src/scripts/select_diana_arm.sh --help`):
-
-```bash
-src/scripts/select_diana_arm.sh --status            # show which arm libfranka is patched for
-src/scripts/select_diana_arm.sh diana7 --no-fetch   # skip 'git fetch' (offline)
-```
-
-After the script, the libfranka submodule shows as modified in `git status`.
-This is expected. Continue with the build step of your installation method.
-
-To check the arm that is actually **installed** after building:
-
-```bash
-grep -n "kMaxTranslationalJerk =" install/libfranka/include/franka/rate_limiting.h
-```
-
-| Value | Arm |
-|---|---|
-| `2500` | Diana3 |
-| `3000.0` | Diana7 |
-| `5000.0` | Diana7G2 |
-| `4500.0` | **Not patched** (upstream Franka FR3 limits). Do not use with a Diana robot |
-
-If an older checkout left a separate `src/libfranka` in your workspace, remove
-it. Otherwise colcon finds two packages named `libfranka` and stops with a
-duplicate-package error. The script warns about this.
-
-<details>
-<summary>Manual steps (what the script does)</summary>
-
-Run from the workspace root, with `ARM` set to `diana3`, `diana7` or `diana7g2`.
-The `reset`/`clean` commands delete **all** local changes and untracked files in
-the libfranka submodule.
-
-```bash
-ARM=diana3
-OVERLAY_TAG="$(
-  awk '
-    $1 == "diana_libfranka_overlay:" { in_overlay = 1; next }
-    in_overlay && $1 == "version:" { print $2; exit }
-    in_overlay && /^  [^ ]/ { exit }
-  ' src/dependency.repos
-)"
-OVERLAY_TAG="${OVERLAY_TAG%-*}-${ARM}"
-git -C src/diana_libfranka_overlay/libfranka reset --hard
-git -C src/diana_libfranka_overlay/libfranka clean -fd
-cd src/diana_libfranka_overlay
-git fetch --tags
-git switch --detach "${OVERLAY_TAG}"
-git submodule update --init --recursive
-git -C libfranka apply --check ../patches/${ARM}.patch
-git -C libfranka apply ../patches/${ARM}.patch
-cd ../..
-```
-
-The patch path is relative to the `libfranka` directory because of `-C`.
-
-</details>
-
+This runtime selection does not remove the current Diana Duo restriction:
+Duo bringup, Duo MoveIt, and Duo Gazebo configurations still require two
+identical arm types.
 
 ### Switch to a different real robot
 
-> ⚠️ **You must recompile when you connect to a different Diana model.**
-> Changing `robot_type` alone does **not** change the rate limits compiled into
-> libfranka.
+1. Stop the current launch.
+2. Set `robot_type` and `robot_ip` for the next robot in the launch arguments
+   or the configuration YAML, depending on the launch file.
+3. Start the launch again with `use_fake_hardware` set to `false`.
 
-Run these commands from the workspace root:
-
-1. **Select the new arm:**
-   ```bash
-   # replace <ARM> with the new arm: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <diana3/diana7/diana7g2>
-   ```
-
-2. **Rebuild libfranka and every package that depends on it.** Packages such as
-   `diana_hardware` compile the rate-limit constants from the libfranka headers
-   into their own binaries, so rebuilding only libfranka is not enough:
-   ```bash
-   colcon build --symlink-install --packages-above libfranka --cmake-clean-first \
-     --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
-   ```
-   If you are not sure the rebuild picked up the change, do a full clean build
-   instead:
-   ```bash
-   rm -rf build install log
-   colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
-   ```
-
-3. **Source the workspace again and launch with the matching `robot_type`:**
-   ```bash
-   source install/setup.bash
-   ```
+The existing build supports Diana3, Diana7, and Diana7G2.
 
 
 ## Test the Setup
@@ -472,9 +327,17 @@ the argument `load_gripper` to activate or deactivate the end-effector and
 `ee_id` to set which end-effector you want to use. By default, no gripper is
 loaded.
 
-If you want to run this example with namespaces, use the `namespace` argument and
-manually set your namespace in the corresponding `moveit_<robot_type>.rviz` file
-under `Move Group Namespace`.
+To run this example in a **namespace**:
+
+```bash
+ros2 launch diana_moveit_config moveit.launch.py \
+  robot_type:=<diana3/diana7/diana7g2> \
+  robot_ip:=dont-care use_fake_hardware:=true \
+  namespace:=ns_test
+```
+
+This launch automatically configures the RViz Move Group Namespace before
+RViz starts. No manual modification of the source `.rviz` file is required.
 
 ### Run single-arm bringup
 
@@ -486,8 +349,7 @@ ros2 launch diana_bringup diana.launch.py \
 ```
 
 To connect to a physical robot, set `use_fake_hardware:=false` and provide the
-robot's IP address using `robot_ip`. Make sure libfranka has been built for
-the corresponding Diana arm type.
+robot's IP address using `robot_ip`. 
 
 The launch starts the hardware interface and the corresponding state broadcasters.
 Motion controllers can be loaded separately.
@@ -512,8 +374,7 @@ ROBOT1:
 ```
 
 **For real robot:** replace `<ROBOT_IP>` with the robot's actual IP address
-and set `use_fake_hardware: "false"`. The configured model must match the
-connected robot and the libfranka build. 
+and set `use_fake_hardware: "false"`. 
 **For fake hardware:** keep `use_fake_hardware: "true"`.
 
 To run an example controller, configure your robot in
@@ -565,8 +426,6 @@ To bring up more than one Diana robot, add an entry per robot in
 `diana_bringup/config/diana.config.yaml`. Give each robot a unique namespace and its corresponding IP address.
 Set `robot_type` explicitly in every enabled robot entry.
 
-For multiple physical robots using this static libfranka build, all robot
-models must match the model used to build libfranka.
 
 ```bash
 ros2 launch diana_bringup diana.example_controllers.launch.py \
@@ -613,8 +472,7 @@ Configure the arm types, prefixes, IP addresses, and hardware mode in
 `robot_config_file`.
 
 Diana Duo currently requires two identical arm types for hardware bringup,
-fake hardware, MoveIt 2, and Gazebo. Mixed arm types are temporarily
-disabled due to the static robot type selection in libfranka.
+fake hardware, MoveIt 2, and Gazebo.
 
 #### Run Diana Duo with MoveIt
 
@@ -728,7 +586,7 @@ colcon test-result --verbose
 
 ## Troubleshooting
 
-### `libfranka: UDP receive: Timeout error`
+### UDP receive timeout
 
 If you encounter a UDP receive timeout error while communicating with the robot,
 avoid using Docker Desktop. It may not provide the necessary real-time
@@ -767,6 +625,6 @@ All packages of diana_ros2 are licensed under the Apache 2.0 license.
 
 For questions or support, please open an issue on the project issue tracker.
 
-See the [Franka Control Interface (FCI) documentation](https://frankarobotics.github.io/docs)
-for more information about libfranka.
+See [libfranka_for_diana](https://github.com/AgileRobots-APAC/libfranka_for_diana)
+for details about the Diana communication library.
 

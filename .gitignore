@@ -12,10 +12,11 @@ log/
 /tmp
 
 #Third party packages
-/diana_description/
-/diana_libfranka_overlay/
+diana_description/
+diana_libfranka_overlay/
+libfranka_for_diana/
 gz_ros2_control/
-/ros2_control/
+ros2_control/
 olvx_descriptions_module
 ros2_robotiq_gripper
 zed_description

@@ -16,8 +16,7 @@ TEST_F(DianaRobotTests, whenInitializeJointVelocityInterfaceCalled_thenStartJoin
   robot.initializeJointVelocityInterface();
 }
 
-TEST_F(DianaRobotTests,
-       whenInitializeJointtPositionInterfaceCalled_thenStartJointPositionControl) {
+TEST_F(DianaRobotTests, whenInitializeJointtPositionInterfaceCalled_thenStartJointPositionControl) {
   EXPECT_CALL(*mock_libfranka_robot, startJointPositionControl(testing::_)).Times(1);
 
   diana_hardware::Robot robot(std::move(mock_libfranka_robot), std::move(mock_model));
@@ -143,10 +142,9 @@ TEST_F(
         .WillOnce(testing::Return(testing::ByMove((std::move(mock_active_control)))));
   };
 
-  testReadWriteOnce<void (diana_hardware::Robot::*)(), franka::JointPositions,
-                    std::vector<double>>(&diana_hardware::Robot::initializeJointPositionInterface,
-                                         expectCallFunction, joint_positions,
-                                         expected_joint_positions);
+  testReadWriteOnce<void (diana_hardware::Robot::*)(), franka::JointPositions, std::vector<double>>(
+      &diana_hardware::Robot::initializeJointPositionInterface, expectCallFunction, joint_positions,
+      expected_joint_positions);
 }
 
 TEST_F(
@@ -218,4 +216,61 @@ TEST_F(DianaRobotTests,
   EXPECT_THROW(robot.writeOnce(cartesian_velocities_vector, elbow_vector), std::runtime_error);
   EXPECT_THROW(robot.writeOnce(cartesian_pose_vector), std::runtime_error);
   EXPECT_THROW(robot.writeOnce(cartesian_pose_vector, elbow_vector), std::runtime_error);
+}
+
+TEST(DianaArmTypeTest, rejectsUnsupportedModels) {
+  for (const char* name :
+       {"", "fr3", "diana", "diana7g", "Diana3", "DIANA7G2", " diana3", "diana3 "}) {
+    SCOPED_TRACE(name);
+    EXPECT_THROW(diana_hardware::toArmType(name), std::invalid_argument);
+  }
+}
+
+TEST(DianaArmTypeTest, selectsExpectedLimitsForEachModel) {
+  struct Case {
+    const char* name;
+    franka::ArmType arm_type;
+    double translational_jerk;
+    double joint1_jerk;
+    double rotational_velocity;
+  };
+
+  const Case cases[] = {
+      {"diana3", franka::ArmType::kDiana3, 2500.0, 4000.0, 3.14159265359},
+      {"diana7", franka::ArmType::kDiana7, 3000.0, 5000.0, 3.14159265359},
+      {"diana7g2", franka::ArmType::kDiana7G2, 5000.0, 5000.0, 4.188790205},
+  };
+
+  for (const auto& entry : cases) {
+    SCOPED_TRACE(entry.name);
+    const auto arm_type = diana_hardware::toArmType(entry.name);
+    EXPECT_EQ(arm_type, entry.arm_type);
+
+    diana_hardware::Robot robot(std::make_unique<MockDianaRobot>(), std::make_unique<MockModel>(),
+                                arm_type);
+    const auto& actual = robot.getRateLimits();
+    const auto& expected = franka::rateLimitsFor(entry.arm_type);
+
+    EXPECT_EQ(actual.max_torque_rate, expected.max_torque_rate);
+    EXPECT_EQ(actual.max_joint_jerk, expected.max_joint_jerk);
+    EXPECT_EQ(actual.max_joint_acceleration, expected.max_joint_acceleration);
+    EXPECT_EQ(actual.joint_velocity_limits_tolerance, expected.joint_velocity_limits_tolerance);
+    EXPECT_DOUBLE_EQ(actual.max_translational_jerk, expected.max_translational_jerk);
+    EXPECT_DOUBLE_EQ(actual.max_translational_acceleration,
+                     expected.max_translational_acceleration);
+    EXPECT_DOUBLE_EQ(actual.max_translational_velocity, expected.max_translational_velocity);
+    EXPECT_DOUBLE_EQ(actual.max_rotational_jerk, expected.max_rotational_jerk);
+    EXPECT_DOUBLE_EQ(actual.max_rotational_acceleration, expected.max_rotational_acceleration);
+    EXPECT_DOUBLE_EQ(actual.max_rotational_velocity, expected.max_rotational_velocity);
+    EXPECT_DOUBLE_EQ(actual.max_elbow_jerk, expected.max_elbow_jerk);
+    EXPECT_DOUBLE_EQ(actual.max_elbow_acceleration, expected.max_elbow_acceleration);
+    EXPECT_DOUBLE_EQ(actual.max_elbow_velocity, expected.max_elbow_velocity);
+    EXPECT_DOUBLE_EQ(actual.min_elbow_velocity, expected.min_elbow_velocity);
+
+    // Independent values catch selection of the wrong model's table.
+    EXPECT_NEAR(actual.max_translational_jerk, entry.translational_jerk - franka::kLimitEps, 1e-9);
+    EXPECT_NEAR(actual.max_joint_jerk[0], entry.joint1_jerk - franka::kLimitEps, 1e-9);
+    EXPECT_NEAR(actual.max_rotational_velocity, entry.rotational_velocity - franka::kLimitEps,
+                1e-9);
+  }
 }

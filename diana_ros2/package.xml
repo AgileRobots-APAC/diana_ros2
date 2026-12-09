@@ -18,7 +18,7 @@
   <depend>gz_ros2_control</depend>
   <depend>diana_hardware</depend>
   <depend>diana_msgs</depend>
-  <depend>libfranka</depend>
+  <depend>libdiana</depend>
 
   <exec_depend>diana_robot_state_broadcaster</exec_depend>
   <exec_depend>diana_semantic_components</exec_depend>

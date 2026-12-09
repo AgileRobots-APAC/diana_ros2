@@ -14,7 +14,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
-find_package(Franka 0.18.2 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 find_package(diana_hardware REQUIRED)
 find_package(gz_ros2_control REQUIRED)
 find_package(gz_sim_vendor REQUIRED)
@@ -42,7 +42,7 @@ target_include_directories(diana_gz_hardware_plugins
 
 ament_target_dependencies(diana_gz_hardware_plugins
         ament_index_cpp
-        Franka
+        Diana
         diana_hardware
         hardware_interface
         pluginlib

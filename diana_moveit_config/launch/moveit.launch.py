@@ -353,6 +353,7 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "robot_type",
                 default_value="diana3",
+                choices=["diana3", "diana7", "diana7g2"],
                 description="Type of the robot, e.g. diana3, diana7, diana7g2",
             ),
             DeclareLaunchArgument(

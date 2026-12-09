@@ -1,12 +1,12 @@
 repositories:
-  diana_libfranka_overlay:
+  libfranka_for_diana:
     type: git
-    url: https://github.com/AgileRobots-APAC/diana_libfranka_overlay.git
-    version: v1.0.0-libfranka0.18.2-diana3
+    url: https://github.com/AgileRobots-APAC/libfranka_for_diana.git
+    version: v1.0.0
   diana_description:
     type: git
     url: https://github.com/AgileRobots-APAC/diana_description.git
-    version: 0.2.1
+    version: 0.2.3
   gz_ros2_control:
     type: git
     url: https://github.com/ros-controls/gz_ros2_control.git
