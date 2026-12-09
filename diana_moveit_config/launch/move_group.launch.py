@@ -40,6 +40,20 @@ def load_yaml(package_name, file_path, prefix=None):
         return None
 
 
+def validate_robot_type(robot_type):
+    """Fail early when robot_type has no MoveIt configuration directory."""
+    config_dir = os.path.join(get_package_share_directory('diana_moveit_config'), 'config')
+    supported = sorted(
+        entry for entry in os.listdir(config_dir)
+        if os.path.isdir(os.path.join(config_dir, entry))
+    )
+    if robot_type not in supported:
+        raise ValueError(
+            f"Unsupported robot_type '{robot_type}'. "
+            f"Supported robot types: {', '.join(supported)}."
+        )
+
+
 def generate_robot_nodes(context, *args, **kwargs):
     robot_ip_parameter_name = 'robot_ip'
     load_gripper_parameter_name = 'load_gripper'
@@ -60,6 +74,7 @@ def generate_robot_nodes(context, *args, **kwargs):
 
     prefix_str = arm_prefix.perform(context)
     robot_type_str = robot_type.perform(context)
+    validate_robot_type(robot_type_str)
 
     diana_xacro_file = os.path.join(
         get_package_share_directory('diana_description'),

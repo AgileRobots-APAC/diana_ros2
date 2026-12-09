@@ -13,15 +13,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <array>
 #include <cassert>
 #include <mutex>
+#include <stdexcept>
 
 #include <franka/control_tools.h>
 #include <franka/rate_limiting.h>
+#include <franka/robot_limits.h>
 #include <research_interface/robot/rbk_types.h>
 #include <tinyxml2.h>
 #include <rclcpp/logging.hpp>
 
+#include "diana_hardware/arm_type.hpp"
 #include "diana_hardware/robot.hpp"
 
 namespace diana_hardware {
@@ -31,10 +35,17 @@ constexpr unsigned int kMaxNumberOfCartesianVelocities = 6;
 constexpr unsigned int kMaxNumberOfElbowCommands = 2;
 constexpr unsigned int kMaxNumberOfCartesianPoseCommands = 16;
 
-Robot::Robot(std::unique_ptr<franka::Robot> robot, std::unique_ptr<Model> model)
-    : robot_(std::move(robot)), diana_hardware_model_(std::move(model)) {}
+Robot::Robot(std::unique_ptr<franka::Robot> robot,
+             std::unique_ptr<Model> model,
+             const std::string& robot_type)
+    : robot_(std::move(robot)),
+      diana_hardware_model_(std::move(model)),
+      rate_limits_(franka::rateLimitsFor(toArmType(robot_type))) {}
 
-Robot::Robot(const std::string& robot_ip, const rclcpp::Logger& logger) {
+Robot::Robot(const std::string& robot_ip,
+             const std::string& robot_type,
+             const rclcpp::Logger& logger) {
+  const franka::ArmType arm_type = toArmType(robot_type);
   franka::RealtimeConfig rt_config = franka::RealtimeConfig::kEnforce;
   if (!franka::hasRealtimeKernel()) {
     rt_config = franka::RealtimeConfig::kIgnore;
@@ -46,7 +57,8 @@ Robot::Robot(const std::string& robot_ip, const rclcpp::Logger& logger) {
                 "https://frankarobotics.github.io/docs/"
                 "installation_linux.html#setting-up-the-real-time-kernel\n");
   }
-  robot_ = std::make_unique<franka::Robot>(robot_ip, rt_config);
+  robot_ = std::make_unique<franka::Robot>(robot_ip, arm_type, rt_config);
+  rate_limits_ = franka::rateLimitsFor(arm_type);
   model_ = std::make_unique<franka::Model>(robot_->loadModel());
   diana_hardware_model_ = std::make_unique<Model>(model_.get());
 }
@@ -163,8 +175,8 @@ void Robot::writeOnceJointEfforts(const std::array<double, 7>& efforts) {
 
   auto torque_command = franka::Torques(efforts);
   if (torque_command_rate_limiter_active_) {
-    torque_command.tau_J =
-        franka::limitRate(franka::kMaxTorqueRate, torque_command.tau_J, current_state_.tau_J_d);
+    torque_command.tau_J = franka::limitRate(rate_limits_.max_torque_rate, torque_command.tau_J,
+                                             current_state_.tau_J_d);
   }
   active_control_->writeOnce(torque_command);
 }
@@ -177,10 +189,11 @@ void Robot::writeOnceJointVelocities(const std::array<double, 7>& velocities) {
   // If you are experiencing issues with robot error. You can try activating the rate limiter.
   // Rate limiter is default deactivated.
   if (velocity_command_rate_limit_active_) {
-    velocity_command.dq = franka::limitRate(
-        franka::computeUpperLimitsJointVelocity(current_state_.q_d),
-        franka::computeLowerLimitsJointVelocity(current_state_.q_d), franka::kMaxJointAcceleration,
-        franka::kMaxJointJerk, velocity_command.dq, current_state_.dq_d, current_state_.ddq_d);
+    velocity_command.dq =
+        franka::limitRate(robot_->getUpperJointVelocityLimits(current_state_.q_d),
+                          robot_->getLowerJointVelocityLimits(current_state_.q_d),
+                          rate_limits_.max_joint_acceleration, rate_limits_.max_joint_jerk,
+                          velocity_command.dq, current_state_.dq_d, current_state_.ddq_d);
   }
 
   active_control_->writeOnce(velocity_command);
@@ -201,11 +214,11 @@ void Robot::writeOnceJointPositions(const std::array<double, 7>& positions) {
     }
   }
   if (joint_position_command_rate_limit_active_) {
-    position_command.q =
-        franka::limitRate(franka::computeUpperLimitsJointVelocity(current_state_.q_d),
-                          franka::computeLowerLimitsJointVelocity(current_state_.q_d),
-                          franka::kMaxJointAcceleration, franka::kMaxJointJerk, position_command.q,
-                          current_state_.q_d, current_state_.dq_d, current_state_.ddq_d);
+    position_command.q = franka::limitRate(
+        robot_->getUpperJointVelocityLimits(current_state_.q_d),
+        robot_->getLowerJointVelocityLimits(current_state_.q_d),
+        rate_limits_.max_joint_acceleration, rate_limits_.max_joint_jerk, position_command.q,
+        current_state_.q_d, current_state_.dq_d, current_state_.ddq_d);
   }
   active_control_->writeOnce(position_command);
 }
@@ -225,10 +238,10 @@ franka::CartesianVelocities Robot::preProcessCartesianVelocities(
   // limiter. Rate limiter is default deactivated (cartesian_velocity_command_rate_limit_active_)
   if (cartesian_velocity_command_rate_limit_active_) {
     filtered_velocity_command.O_dP_EE = franka::limitRate(
-        franka::kMaxTranslationalVelocity, franka::kMaxTranslationalAcceleration,
-        franka::kMaxTranslationalJerk, franka::kMaxRotationalVelocity,
-        franka::kMaxRotationalAcceleration, franka::kMaxRotationalJerk, velocity_command.O_dP_EE,
-        current_state_.O_dP_EE_c, current_state_.O_ddP_EE_c);
+        rate_limits_.max_translational_velocity, rate_limits_.max_translational_acceleration,
+        rate_limits_.max_translational_jerk, rate_limits_.max_rotational_velocity,
+        rate_limits_.max_rotational_acceleration, rate_limits_.max_rotational_jerk,
+        velocity_command.O_dP_EE, current_state_.O_dP_EE_c, current_state_.O_ddP_EE_c);
   }
 
   return filtered_velocity_command;
@@ -244,12 +257,12 @@ franka::CartesianPose Robot::preProcessCartesianPose(const franka::CartesianPose
   }
 
   if (cartesian_pose_command_rate_limit_active_) {
-    filtered_cartesian_pose.O_T_EE =
-        franka::limitRate(franka::kMaxTranslationalVelocity, franka::kMaxTranslationalAcceleration,
-                          franka::kMaxTranslationalJerk, franka::kMaxRotationalVelocity,
-                          franka::kMaxRotationalAcceleration, franka::kMaxRotationalJerk,
-                          filtered_cartesian_pose.O_T_EE, current_state_.O_T_EE_c,
-                          current_state_.O_dP_EE_c, current_state_.O_ddP_EE_c);
+    filtered_cartesian_pose.O_T_EE = franka::limitRate(
+        rate_limits_.max_translational_velocity, rate_limits_.max_translational_acceleration,
+        rate_limits_.max_translational_jerk, rate_limits_.max_rotational_velocity,
+        rate_limits_.max_rotational_acceleration, rate_limits_.max_rotational_jerk,
+        filtered_cartesian_pose.O_T_EE, current_state_.O_T_EE_c, current_state_.O_dP_EE_c,
+        current_state_.O_ddP_EE_c);
   }
 
   return filtered_cartesian_pose;

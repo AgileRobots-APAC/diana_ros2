@@ -57,7 +57,8 @@ class DianaRobotTests : public ::testing::Test {
     EXPECT_CALL(*mock_active_control, writeOnce(expected_active_control_input));
     EXPECT_CALL(*mock_active_control, readOnce());
     expectCallFunction();
-    diana_hardware::Robot robot(std::move(mock_libfranka_robot), std::move(mock_model));
+    diana_hardware::Robot robot(std::move(mock_libfranka_robot), std::move(mock_model),
+                                k_robot_type);
     (robot.*initFunction)();
     robot.readOnce();
     robot.writeOnce(control_input);

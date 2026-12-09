@@ -23,12 +23,10 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     ExecuteProcess,
-    IncludeLaunchDescription,
+    OpaqueFunction,
     Shutdown,
-    OpaqueFunction
 )
 from launch.conditions import IfCondition, UnlessCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
     Command,
     FindExecutable,
@@ -37,18 +35,17 @@ from launch.substitutions import (
 )
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import FindPackageShare
 
 import yaml
 
-PARAM_NAMES={
-    'ROBOT_IP':'robot_ip',
-    'USE_FAKE_HARDWARE':'use_fake_hardware',
-    'FAKE_SENSOR_COMMANDS':'fake_sensor_commands',
-    'NAMESPACE':'namespace',
-    'LOAD_GRIPPER':'load_gripper',
-    'EE_ID':'ee_id',
-    'ROBOT_TYPE':'robot_type',
+PARAM_NAMES = {
+    'ROBOT_IP': 'robot_ip',
+    'USE_FAKE_HARDWARE': 'use_fake_hardware',
+    'FAKE_SENSOR_COMMANDS': 'fake_sensor_commands',
+    'NAMESPACE': 'namespace',
+    'LOAD_GRIPPER': 'load_gripper',
+    'EE_ID': 'ee_id',
+    'ROBOT_TYPE': 'robot_type',
 }
 
 
@@ -62,6 +59,21 @@ def load_yaml(package_name, file_path):
     except EnvironmentError:  # parent of IOError, OSError *and* WindowsError where available
         return None
 
+
+def validate_robot_type(robot_type):
+    """Fail early when robot_type has no MoveIt configuration directory."""
+    config_dir = os.path.join(get_package_share_directory('diana_moveit_config'), 'config')
+    supported = sorted(
+        entry for entry in os.listdir(config_dir)
+        if os.path.isdir(os.path.join(config_dir, entry))
+    )
+    if robot_type not in supported:
+        raise ValueError(
+            f"Unsupported robot_type '{robot_type}'. "
+            f"Supported robot types: {', '.join(supported)}."
+        )
+
+
 def generate_robot_nodes(context, *args, **kwargs):
     robot_ip = LaunchConfiguration(PARAM_NAMES['ROBOT_IP'])
     use_fake_hardware = LaunchConfiguration(PARAM_NAMES['USE_FAKE_HARDWARE'])
@@ -72,6 +84,7 @@ def generate_robot_nodes(context, *args, **kwargs):
     robot_type = LaunchConfiguration(PARAM_NAMES['ROBOT_TYPE'])
 
     robot_type_str = robot_type.perform(context)
+    validate_robot_type(robot_type_str)
 
     # planning_context
     diana_xacro_file = os.path.join(
@@ -98,7 +111,7 @@ def generate_robot_nodes(context, *args, **kwargs):
             [FindExecutable(name='xacro'), ' ',
              diana_semantic_xacro_file, ' hand:=', load_gripper, ' ee_id:=', ee_id]
         )
-    
+
     robot_description_semantic = {'robot_description_semantic': ParameterValue(
         robot_description_semantic_config, value_type=str)}
 
@@ -165,7 +178,7 @@ def generate_robot_nodes(context, *args, **kwargs):
         ],
     )
 
-    # RViz  
+    # RViz
     rviz_base = os.path.join(get_package_share_directory(
         'diana_moveit_config'), 'rviz')
     rviz_full_config = os.path.join(rviz_base, 'moveit_' + robot_type_str + '.rviz')
@@ -264,8 +277,8 @@ def generate_robot_nodes(context, *args, **kwargs):
         diana_robot_state_broadcaster,
     ] + load_controllers
 
+
 def generate_launch_description():
-    
     robot_arg = DeclareLaunchArgument(
         PARAM_NAMES['ROBOT_IP'],
         description='Hostname or IP address of the robot.')
@@ -293,7 +306,7 @@ def generate_launch_description():
         PARAM_NAMES['FAKE_SENSOR_COMMANDS'],
         default_value='false',
         description="Fake sensor commands. Only valid when '{}' is true".format(
-            PARAM_NAMES['FAKE_SENSOR_COMMANDS']))
+            PARAM_NAMES['USE_FAKE_HARDWARE']))
     use_rviz_arg = DeclareLaunchArgument(
         'use_rviz', default_value='true', description='Launch RViz'
     )
@@ -303,10 +316,6 @@ def generate_launch_description():
     db_arg = DeclareLaunchArgument(
         'db', default_value='False', description='Database flag'
     )
-
-    robot_ip = LaunchConfiguration(PARAM_NAMES['ROBOT_IP'])
-    use_fake_hardware = LaunchConfiguration(PARAM_NAMES['USE_FAKE_HARDWARE'])
-    namespace = LaunchConfiguration(PARAM_NAMES['NAMESPACE'])
 
     return LaunchDescription(
         [robot_arg,

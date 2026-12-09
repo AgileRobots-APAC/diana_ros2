@@ -37,8 +37,8 @@ struct DefaultRobotBehavior {
 inline std::optional<DefaultRobotBehavior> getDefaultRobotBehavior(const std::string& robot_type) {
   // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
   static const std::map<std::string, DefaultRobotBehavior> kDefaultRobotBehaviors{
-      // Same as setDefaultBehavior() in libfranka/examples/<arm>/examples_common.cpp of the
-      // diana_libfranka_overlay patch for each arm.
+      // Same as joint_impedance / cartesian_impedance of each arm's ArmProfile in
+      // libfranka_for_diana/examples/examples_common.cpp (libdiana).
       {"diana3",
        {{600.0, 600.0, 400.0, 100.0, 100.0, 100.0, 100.0},
         {600.0, 600.0, 600.0, 200.0, 200.0, 200.0}}},

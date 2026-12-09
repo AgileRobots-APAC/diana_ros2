@@ -32,6 +32,10 @@ target_link_libraries(${PROJECT_NAME}_command_interface_test
   diana_hardware_mocks
 )
 
+ament_add_gmock(${PROJECT_NAME}_arm_type_test diana_arm_type_test.cpp)
+target_include_directories(${PROJECT_NAME}_arm_type_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(${PROJECT_NAME}_arm_type_test ${PROJECT_NAME})
+
 ament_add_gmock(${PROJECT_NAME}_robot_test diana_robot_test.cpp
   RUNNER "${ROS_ISOLATED_TEST_RUNNER}"
 )

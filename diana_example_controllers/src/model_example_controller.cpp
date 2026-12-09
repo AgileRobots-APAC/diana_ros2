@@ -89,7 +89,7 @@ std::string ModelExampleController::getRobotNameFromDescription() const {
   }
 
   auto future = parameters_client->get_parameters({"robot_description"});
-  const auto result = future.get();
+  const auto& result = future.get();
   if (result.empty()) {
     RCLCPP_WARN(get_node()->get_logger(), "Failed to get robot_description parameter.");
     return {};

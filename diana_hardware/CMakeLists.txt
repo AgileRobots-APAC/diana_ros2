@@ -20,10 +20,11 @@ find_package(diana_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
-find_package(Franka 0.13.2 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 find_package(rclcpp_components REQUIRED)
 
 add_library(diana_hardware SHARED
+        src/arm_type.cpp
         src/diana_action_server.cpp
         src/diana_executor.cpp
         src/diana_hardware_interface.cpp
@@ -41,7 +42,7 @@ target_include_directories(
 ament_target_dependencies(
         diana_hardware
         hardware_interface
-        Franka
+        Diana
         pluginlib
         rclcpp
         rclcpp_action

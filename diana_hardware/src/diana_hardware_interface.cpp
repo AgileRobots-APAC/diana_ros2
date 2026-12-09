@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <stdexcept>
 
 #include <franka/exception.h>
 #include <franka/logging/logger.hpp>
@@ -380,7 +381,15 @@ CallbackReturn DianaHardwareInterface::on_init(const hardware_interface::Hardwar
   if (!robot_) {
     try {
       RCLCPP_INFO(getLogger(), "Connecting to robot at \"%s\" ...", robot_ip_.c_str());
-      robot_ = std::make_shared<Robot>(robot_ip_, getLogger());
+      robot_ = std::make_shared<Robot>(robot_ip_, robot_type_, getLogger());
+    } catch (const std::invalid_argument& e) {
+      RCLCPP_FATAL(getLogger(), "Invalid '%s' parameter: %s", kArmIdName.c_str(), e.what());
+      return CallbackReturn::ERROR;
+    } catch (const franka::ArmTypeMismatchException& e) {
+      RCLCPP_FATAL(getLogger(),
+                   "The 'robot_type' parameter in the URDF does not match that of the real robot.");
+      RCLCPP_FATAL(getLogger(), "%s", e.what());
+      return CallbackReturn::ERROR;
     } catch (const franka::Exception& e) {
       RCLCPP_FATAL(getLogger(), "Could not connect to robot");
       RCLCPP_FATAL(getLogger(), "%s", fmt::format("{}", e.what()).c_str());
