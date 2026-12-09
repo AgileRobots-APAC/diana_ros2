@@ -22,6 +22,7 @@ import tempfile
 import time
 import unittest
 import uuid
+import xml.etree.ElementTree as ET
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
@@ -44,17 +45,37 @@ from moveit_msgs.msg import (
     JointConstraint,
     MoveItErrorCodes,
     PlanningSceneComponents,
+    RobotState,
 )
 from moveit_msgs.srv import GetPlanningScene, GetStateValidity
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import JointState
+import xacro
 import yaml
 
 MODELS = ('diana3', 'diana7', 'diana7g2')
 CASES = ('arm_fake', 'duo_fake', 'arm_gazebo', 'duo_gazebo')
+FOLDED_POSE = [0.0, 1.5, 0.0, 3.05, 0.0, 0.0, 0.0]
 
+
+def load_group_states(robot_type):
+    """Read the arm's named joint states from its installed SRDF."""
+    srdf_xacro = Path(get_package_share_directory('diana_description')) / (
+        f'robots/{robot_type}/{robot_type}.srdf.xacro'
+    )
+    srdf = ET.fromstring(
+        xacro.process_file(str(srdf_xacro), mappings={'hand': 'false'}).toxml()
+    )
+    return {
+        group_state.get('name'): {
+            joint.get('name'): float(joint.get('value'))
+            for joint in group_state.findall('joint')
+        }
+        for group_state in srdf.findall('group_state')
+        if group_state.get('group') == f'{robot_type}_arm'
+    }
 
 def generate_test_description():
     """Launch an isolated case; never allow real hardware in a test."""
@@ -262,6 +283,60 @@ class TestMoveItIntegration(unittest.TestCase):
                     return {j: goal[j] for j in joints}
         self.fail(f'No collision-free nearby goal for {group}')
 
+    def check_state_validity(self, model, robot_state):
+        """Query the existing MoveIt state validity service."""
+        self.assertTrue(self.validity.wait_for_service(timeout_sec=30.0))
+        request = GetStateValidity.Request()
+        request.group_name = f'{model}_arm'
+        request.robot_state = robot_state
+        return self.call(self.validity, request, timeout=10.0)
+
+    @staticmethod
+    def contact_pairs(response):
+        """Return the link pairs reported in collision."""
+        return sorted({
+            tuple(sorted((contact.contact_body_1, contact.contact_body_2)))
+            for contact in response.contacts
+        })
+
+    def check_srdf_self_collision(self, model, state):
+        """Apply Humble's three collision checks to the single-arm fake case."""
+        with self.subTest(collision_check='start_state'):
+            response = self.check_state_validity(model, state)
+            self.assertTrue(
+                response.valid,
+                f'Start state is in collision: {self.contact_pairs(response)}',
+            )
+
+        group_states = load_group_states(model)
+        self.assertIn('ready', group_states)
+        for state_name, positions in group_states.items():
+            with self.subTest(srdf_state=state_name):
+                robot_state = RobotState(joint_state=JointState(
+                    name=list(positions), position=list(positions.values())
+                ))
+                response = self.check_state_validity(model, robot_state)
+                self.assertTrue(
+                    response.valid,
+                    f'SRDF state "{state_name}" is in self-collision: '
+                    f'{self.contact_pairs(response)}',
+                )
+
+        with self.subTest(collision_check='folded_pose'):
+            joints = [f'{model}_joint{i}' for i in range(1, 8)]
+            robot_state = RobotState(joint_state=JointState(
+                name=joints, position=FOLDED_POSE
+            ))
+            response = self.check_state_validity(model, robot_state)
+            self.assertFalse(
+                response.valid,
+                'Folded pose was not reported as self-collision',
+            )
+            self.assertTrue(
+                response.contacts,
+                'Folded pose is invalid but no contacts were reported',
+            )
+
     def wait_feedback(self, goal, other):
         deadline = time.monotonic() + 15.0
         initial_sequence = self.sequence
@@ -293,6 +368,8 @@ class TestMoveItIntegration(unittest.TestCase):
         for group, joints in groups.items():
             with self.subTest(group=group):
                 state, actual = self.wait_scene(all_joints)
+                if case == 'arm_fake':
+                    self.check_srdf_self_collision(model, state)
                 other = {j: actual[j] for j in all_joints if j not in joints}
                 target = self.target(state, actual, joints, group)
                 self.assertGreater(max(abs(target[j] - actual[j]) for j in joints), 0.08)

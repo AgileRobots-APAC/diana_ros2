@@ -1,6 +1,7 @@
 #include <gmock/gmock.h>
 #include <algorithm>
 #include <functional>
+#include <stdexcept>
 
 #include <franka/active_control_base.h>
 #include <franka/robot.h>

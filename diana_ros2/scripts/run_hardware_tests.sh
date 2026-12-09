@@ -16,28 +16,14 @@ if [[ -z "$ROBOT_IP" || "$ROBOT_IP" == -* ]]; then
     exit 1
 fi
 
-RATE_LIMITING_HEADER=install/libfranka/include/franka/rate_limiting.h
 BRINGUP_SOURCE_DIR=src/diana_bringup
 BRINGUP_BUILD_DIR=build/diana_bringup
-if [[ ! -f "$RATE_LIMITING_HEADER" || ! -f "$BRINGUP_BUILD_DIR/CMakeCache.txt" ||
+if [[ ! -f "$BRINGUP_BUILD_DIR/CMakeCache.txt" ||
       ! -f "$BRINGUP_SOURCE_DIR/CMakeLists.txt" ]]; then
-    echo "Run from the built workspace root (isolated install layout)." >&2
+    echo "Run from the built workspace root." >&2
     exit 1
 fi
 
-# Same arm-selection signature as the Humble script and select_diana_arm.sh.
-JERK=$(sed -n 's/^constexpr double kMaxTranslationalJerk = \([0-9.]*\).*/\1/p' "$RATE_LIMITING_HEADER")
-case "$JERK" in
-    2500|2500.0) BUILT_ROBOT_TYPE=diana3 ;;
-    3000|3000.0) BUILT_ROBOT_TYPE=diana7 ;;
-    5000|5000.0) BUILT_ROBOT_TYPE=diana7g2 ;;
-    *) BUILT_ROBOT_TYPE=unknown ;;
-esac
-if [[ "$BUILT_ROBOT_TYPE" != "$ROBOT_TYPE" ]]; then
-    echo "libfranka header is for $BUILT_ROBOT_TYPE, not $ROBOT_TYPE." >&2
-    echo "Run src/scripts/select_diana_arm.sh $ROBOT_TYPE and rebuild libfranka and dependents." >&2
-    exit 1
-fi
 if ! ping -c 3 -W 1 -- "$ROBOT_IP" >/dev/null; then
     echo "Robot at $ROBOT_IP is not reachable." >&2
     exit 1

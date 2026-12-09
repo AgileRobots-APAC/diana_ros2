@@ -29,9 +29,10 @@
 #include <franka/active_motion_generator.h>
 #include <franka/active_torque_control.h>
 
-#include <diana_hardware/model.hpp>
 #include <franka/model.h>
 #include <franka/robot.h>
+#include <franka/robot_limits.h>
+#include <diana_hardware/model.hpp>
 
 #include <diana_msgs/srv/set_cartesian_stiffness.hpp>
 #include <diana_msgs/srv/set_force_torque_collision_behavior.hpp>
@@ -45,8 +46,10 @@
 
 namespace diana_hardware {
 
+franka::ArmType toArmType(const std::string& robot_type);
+
 class Robot {
-public:
+ public:
   /**
    * @brief Construct a new Robot object for tests purposes
    *
@@ -54,7 +57,8 @@ public:
    * @param model mocked model object
    */
   explicit Robot(std::unique_ptr<franka::Robot> robot,
-                 std::unique_ptr<Model> model);
+                 std::unique_ptr<Model> model,
+                 franka::ArmType arm_type = franka::ArmType::kDiana3);
   /**
    * Connects to the robot. This method can block for up to one minute if the
    * robot is not responding. An exception will be thrown if the connection
@@ -63,11 +67,13 @@ public:
    * @param[in] robot_ip IP address or hostname of the robot.
    * @param[im] logger ROS Logger to print eventual warnings.
    */
-  explicit Robot(const std::string &robot_ip, const rclcpp::Logger &logger);
-  Robot(const Robot &) = delete;
-  Robot &operator=(const Robot &other) = delete;
-  Robot &operator=(Robot &&other) = delete;
-  Robot(Robot &&other) = delete;
+  explicit Robot(const std::string& robot_ip,
+                 franka::ArmType arm_type,
+                 const rclcpp::Logger& logger);
+  Robot(const Robot&) = delete;
+  Robot& operator=(const Robot& other) = delete;
+  Robot& operator=(Robot&& other) = delete;
+  Robot(Robot&& other) = delete;
 
   /// Stops the currently running loop and closes the connection with the robot.
   virtual ~Robot();
@@ -100,7 +106,7 @@ public:
    * Return pointer to the diana robot model object .
    * @return pointer to the current robot model.
    */
-  virtual diana_hardware::Model *getModel();
+  virtual diana_hardware::Model* getModel();
 
   /**
    * Returns the URDF model of the attached robot arm provided by the robot
@@ -127,7 +133,7 @@ public:
    * @return true if the robot types match, false otherwise or if the robot type
    * of the connected robot cannot be determined.
    */
-  virtual bool checkRobotType(const std::string &robot_type);
+  virtual bool checkRobotType(const std::string& robot_type);
 
   /**
    * This function will automatically propagate the received hardware active
@@ -141,7 +147,7 @@ public:
    *   - Cartesian pose command in column major format [4x4] as homogeneous
    * transformation matrix
    */
-  virtual void writeOnce(const std::vector<double> &command);
+  virtual void writeOnce(const std::vector<double>& command);
 
   /**
    * Cartesian velocity command with elbow command
@@ -154,8 +160,8 @@ public:
    * @param[in] elbow_command elbow command representing joint3_position in rad
    * and joint4 sign
    */
-  virtual void writeOnce(const std::vector<double> &cartesian_command,
-                         const std::vector<double> &elbow_command);
+  virtual void writeOnce(const std::vector<double>& cartesian_command,
+                         const std::vector<double>& elbow_command);
 
   /**
    * Sets the impedance for each joint in the internal controller.
@@ -168,8 +174,7 @@ public:
    * @throw CommandException if the Control reports an error.
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    */
-  virtual void setJointStiffness(
-      const diana_msgs::srv::SetJointStiffness::Request::SharedPtr &req);
+  virtual void setJointStiffness(const diana_msgs::srv::SetJointStiffness::Request::SharedPtr& req);
 
   /**
    * Sets the Cartesian stiffness (for x, y, z, roll, pitch, yaw) in the
@@ -186,7 +191,7 @@ public:
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    */
   virtual void setCartesianStiffness(
-      const diana_msgs::srv::SetCartesianStiffness::Request::SharedPtr &req);
+      const diana_msgs::srv::SetCartesianStiffness::Request::SharedPtr& req);
 
   /**
    * Sets dynamic parameters of a payload.
@@ -200,7 +205,7 @@ public:
    * @throw CommandException if the Control reports an error.
    * @throw
    */
-  virtual void setLoad(const diana_msgs::srv::SetLoad::Request::SharedPtr &req);
+  virtual void setLoad(const diana_msgs::srv::SetLoad::Request::SharedPtr& req);
 
   /**
    * Sets the transformation \f$^{NE}T_{EE}\f$ from nominal end effector to end
@@ -214,8 +219,7 @@ public:
    * @throw CommandException if the Control reports an error.
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    */
-  virtual void
-  setTCPFrame(const diana_msgs::srv::SetTCPFrame::Request::SharedPtr &req);
+  virtual void setTCPFrame(const diana_msgs::srv::SetTCPFrame::Request::SharedPtr& req);
 
   /**
    * Sets the transformation \f$^{EE}T_K\f$ from end effector frame to stiffness
@@ -230,8 +234,7 @@ public:
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    *
    */
-  virtual void setStiffnessFrame(
-      const diana_msgs::srv::SetStiffnessFrame::Request::SharedPtr &req);
+  virtual void setStiffnessFrame(const diana_msgs::srv::SetStiffnessFrame::Request::SharedPtr& req);
 
   /**
    * Changes the collision behavior.
@@ -250,8 +253,7 @@ public:
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    */
   virtual void setForceTorqueCollisionBehavior(
-      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Request::SharedPtr
-          &req);
+      const diana_msgs::srv::SetForceTorqueCollisionBehavior::Request::SharedPtr& req);
 
   /**
    * Changes the collision behavior.
@@ -270,7 +272,7 @@ public:
    * @throw NetworkException if the connection is lost, e.g. after a timeout.
    */
   virtual void setFullCollisionBehavior(
-      const diana_msgs::srv::SetFullCollisionBehavior::Request::SharedPtr &req);
+      const diana_msgs::srv::SetFullCollisionBehavior::Request::SharedPtr& req);
 
   /**
    * Starts an automatic recovery process.
@@ -280,6 +282,7 @@ public:
    */
   virtual void automaticErrorRecovery();
 
+  [[nodiscard]] const franka::RateLimits& getRateLimits() const { return rate_limits_; }
   /**
    * @return the shared pointer to the underlying libfranka robot
    */
@@ -294,10 +297,10 @@ public:
     return current_state_;
   }
 
-protected:
+ protected:
   Robot() = default;
 
-private:
+ private:
   /**
    * Get the current robot state, when the controller is active
    * @return current robot state.
@@ -309,21 +312,21 @@ private:
    * commanded.
    * @param[in] efforts torque command for each joint.
    */
-  void writeOnceJointEfforts(const std::array<double, 7> &efforts);
+  void writeOnceJointEfforts(const std::array<double, 7>& efforts);
 
   /**
    * The robot will use set of velocities until a different set of velocities
    * are commanded.
    * @param[in] joint_velocities joint velocity command.
    */
-  void writeOnceJointVelocities(const std::array<double, 7> &joint_velocities);
+  void writeOnceJointVelocities(const std::array<double, 7>& joint_velocities);
 
   /**
    * The robot will use set of positions until a different set of position are
    * commanded.
    * @param[in] joint_position joint position command.
    */
-  void writeOnceJointPositions(const std::array<double, 7> &positions);
+  void writeOnceJointPositions(const std::array<double, 7>& positions);
 
   /**
    * Cartesian velocity command with optional elbow command
@@ -332,9 +335,8 @@ private:
    * @param[in] elbow_command elbow command representing joint3_position in rad
    * and joint4 sign
    */
-  void writeOnceCartesianVelocity(
-      const std::array<double, 6> &cartesian_velocity_command,
-      const std::optional<std::array<double, 2>> &elbow_command);
+  void writeOnceCartesianVelocity(const std::array<double, 6>& cartesian_velocity_command,
+                                  const std::optional<std::array<double, 2>>& elbow_command);
 
   /**
    * Cartesian pose command with optional elbow command
@@ -343,9 +345,8 @@ private:
    * @param[in] elbow_command elbow command representing joint3_position in rad
    * and joint4 sign
    */
-  void writeOnceCartesianPose(
-      const std::array<double, 16> &cartesian_pose_command,
-      const std::optional<std::array<double, 2>> &elbow_command);
+  void writeOnceCartesianPose(const std::array<double, 16>& cartesian_pose_command,
+                              const std::optional<std::array<double, 2>>& elbow_command);
 
   /**
    * @brief Preprocessing includes rate limiting and low pass filtering, if
@@ -357,7 +358,7 @@ private:
    * cartesian_velocities
    */
   franka::CartesianVelocities preProcessCartesianVelocities(
-      const franka::CartesianVelocities &cartesian_velocities);
+      const franka::CartesianVelocities& cartesian_velocities);
 
   /**
    * @brief Preprocessing includes low pass filtering, if activated
@@ -366,8 +367,7 @@ private:
    *
    * @return franka::CartesianPose filtered and limit-rated cartesian_pose
    */
-  franka::CartesianPose
-  preProcessCartesianPose(const franka::CartesianPose &cartesian_pose);
+  franka::CartesianPose preProcessCartesianPose(const franka::CartesianPose& cartesian_pose);
 
   /**
    * Parses the robot type from the URDF provided by the connected robot.
@@ -379,6 +379,9 @@ private:
   realtime_tools::prio_inherit_mutex control_mutex_;
   std::mutex robot_type_mutex_;
 
+  // The mock constructors use the Diana3 limits. The real constructor
+  // initializes these limits from the selected arm type.
+  franka::RateLimits rate_limits_{franka::kDiana3RateLimits};
   std::shared_ptr<franka::Robot> robot_;
   std::unique_ptr<franka::ActiveControlBase> active_control_ = nullptr;
   std::unique_ptr<franka::Model> model_;
@@ -407,4 +410,4 @@ private:
   franka::RobotState current_state_;
   std::string connected_robot_type_;
 };
-} // namespace diana_hardware
+}  // namespace diana_hardware
