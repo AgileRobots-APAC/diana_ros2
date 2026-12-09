@@ -30,6 +30,7 @@
 
 #include <franka/model.h>
 #include <franka/robot.h>
+#include <franka/robot_limits.h>
 #include <diana_hardware/model.hpp>
 
 #include <diana_msgs/srv/set_cartesian_stiffness.hpp>
@@ -51,16 +52,28 @@ class Robot {
    *
    * @param robot mocked libfranka robot
    * @param model mocked model object
+   * @param robot_type type of the robot: "diana3", "diana7" or "diana7g2". It selects the rate
+   *   limits of the client-side rate limiter.
+   * @throw std::invalid_argument if robot_type is not a supported robot type.
    */
-  explicit Robot(std::unique_ptr<franka::Robot> robot, std::unique_ptr<Model> model);
+  explicit Robot(std::unique_ptr<franka::Robot> robot,
+                 std::unique_ptr<Model> model,
+                 const std::string& robot_type);
   /**
    * Connects to the robot. This method can block for up to one minute if the robot is not
    * responding. An exception will be thrown if the connection cannot be established.
    *
    * @param[in] robot_ip IP address or hostname of the robot.
-   * @param[im] logger ROS Logger to print eventual warnings.
+   * @param[in] robot_type type of the connected robot: "diana3", "diana7" or "diana7g2". It
+   *   selects the libdiana arm type and with it the rate limits of the client-side rate limiter.
+   * @param[in] logger ROS Logger to print eventual warnings.
+   *
+   * @throw std::invalid_argument if robot_type is not a supported robot type.
+   * @throw franka::ArmTypeMismatchException if robot_type does not match the connected robot.
    */
-  explicit Robot(const std::string& robot_ip, const rclcpp::Logger& logger);
+  explicit Robot(const std::string& robot_ip,
+                 const std::string& robot_type,
+                 const rclcpp::Logger& logger);
   Robot(const Robot&) = delete;
   Robot& operator=(const Robot& other) = delete;
   Robot& operator=(Robot&& other) = delete;
@@ -269,6 +282,11 @@ class Robot {
    * @return Returns the last pulled robot state. Important: This state is only updated when in
    *    'someone' is calling readOnce().
    */
+  /**
+   * @return the rate limits of the robot type this robot was created with.
+   */
+  [[nodiscard]] auto getRateLimits() const -> const franka::RateLimits& { return rate_limits_; }
+
   virtual auto getCurrentState() -> const franka::RobotState& {
     std::lock_guard<std::mutex> lock(control_mutex_);
     return current_state_;
@@ -373,6 +391,10 @@ class Robot {
   bool joint_position_command_low_pass_filter_active_{false};
 
   double low_pass_filter_cut_off_freq{100.0};
+
+  // Rate limits of the robot type, set by both constructors. The default constructor (used by
+  // mocks only) keeps the Diana3 limits.
+  franka::RateLimits rate_limits_{franka::kDiana3RateLimits};
 
   franka::RobotState current_state_;
   std::string connected_robot_type_;

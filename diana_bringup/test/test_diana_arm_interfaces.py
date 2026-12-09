@@ -171,41 +171,51 @@ class TestDianaArmEffortGating:
     - Gazebo with gazebo_effort=true: effort PRESENT (effort-capable sim)
     """
 
-    def test_effort_present_for_real_hardware(self):
-        """Real hardware includes effort command interface on all joints."""
-        components = load_diana_arm('diana3', robot_ip='192.168.1.1')
-        component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+    @staticmethod
+    def _arm_joints(components, robot_type):
+        """Return the 7 arm joints of the single hardware component, failing loudly otherwise."""
+        assert len(components) == 1, f'Expected 1 hardware component, got {len(components)}'
+        arm_joints = [
+            j for j in components[0].joints if f'{robot_type}_joint' in j.name
+        ]
+        assert len(arm_joints) == 7, (
+            f'Expected 7 arm joints, got {len(arm_joints)}: '
+            f'{[j.name for j in arm_joints]}'
+        )
+        return arm_joints
 
-        for joint in arm_joints:
+    @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
+    def test_effort_present_for_real_hardware(self, robot_type):
+        """Real hardware includes effort command interface on all joints."""
+        components = load_diana_arm(robot_type, robot_ip='192.168.1.1')
+
+        for joint in self._arm_joints(components, robot_type):
             cmd_names = {ci.name for ci in joint.command_interfaces}
             assert 'effort' in cmd_names, (
                 f'{joint.name} missing effort command interface for real hardware. '
                 f'Torque control mode requires effort interface.'
             )
 
-    def test_effort_absent_in_gazebo_without_gazebo_effort(self):
+    @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
+    def test_effort_absent_in_gazebo_without_gazebo_effort(self, robot_type):
         """Gazebo without gazebo_effort omits effort to prevent invalid torque commands."""
         # No end effector: diana_gripper is not migrated into diana_ros2 yet.
-        components = load_diana_arm_gazebo('diana3', gazebo_effort='false')
-        component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+        components = load_diana_arm_gazebo(robot_type, gazebo_effort='false')
 
-        for joint in arm_joints:
+        for joint in self._arm_joints(components, robot_type):
             cmd_names = {ci.name for ci in joint.command_interfaces}
             assert 'effort' not in cmd_names, (
                 f'{joint.name} should NOT have effort in gazebo without gazebo_effort. '
                 f'Gazebo position/velocity mode cannot handle direct torque commands.'
             )
 
-    def test_effort_present_in_gazebo_with_gazebo_effort(self):
+    @pytest.mark.parametrize('robot_type', ARM_ROBOT_TYPES)
+    def test_effort_present_in_gazebo_with_gazebo_effort(self, robot_type):
         """Gazebo with gazebo_effort=true enables effort for torque-capable simulation."""
         # No end effector: diana_gripper is not migrated into diana_ros2 yet.
-        components = load_diana_arm_gazebo('diana3', gazebo_effort='true')
-        component = components[0]
-        arm_joints = [j for j in component.joints if 'diana3_joint' in j.name]
+        components = load_diana_arm_gazebo(robot_type, gazebo_effort='true')
 
-        for joint in arm_joints:
+        for joint in self._arm_joints(components, robot_type):
             cmd_names = {ci.name for ci in joint.command_interfaces}
             assert 'effort' in cmd_names, (
                 f'{joint.name} should have effort with gazebo_effort=true'

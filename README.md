@@ -10,29 +10,18 @@
 
 > **Note:** _diana_ros2_ is not officially supported on Windows.
 
-> ### ⚠️ IMPORTANT: libfranka is built for ONE Diana arm type
+> ### Diana arm type is selected at runtime
 >
-> The rate-limiting parameters in libfranka (joint/Cartesian/elbow jerk,
-> acceleration and velocity limits) differ between Diana3, Diana7 and Diana7G2.
-> As a **temporary solution**, they are selected **at compile time** through
-> [diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay),
-> **not** by the `robot_type` launch argument.
+> The rate-limiting parameters (joint/Cartesian/elbow jerk, acceleration and
+> velocity limits) differ between Diana3, Diana7 and Diana7G2. They are provided
+> by [libfranka_for_diana](#diana-arm-types-and-rate-limits) (ROS package
+> `libdiana`) and selected **at runtime** from the `robot_type` parameter. One
+> workspace build serves all Diana arm types, and switching to a different real
+> robot only requires launching with the matching `robot_type`.
 >
-> - Before building, run `src/scripts/select_diana_arm.sh <diana3|diana7|diana7g2>`
->   to apply the libfranka patch that matches your **real robot**
->   (see [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build)).
-> - **Every time you switch to a different real robot model, you must run the
->   script again and rebuild libfranka and every package that depends on it**
->   (see [Switch to a different real robot](#switch-to-a-different-real-robot)).
-> - `robot_type` must match the arm libfranka was built for. Nothing checks this
->   at runtime, and a mismatch silently applies the wrong limits when rate
->   limiting is enabled.
-> - One workspace build serves one arm type. Running different Diana models at
->   the same time (e.g. a multi-robot `diana.config.yaml` mixing `diana3` and
->   `diana7`) is **not supported** with this build.
->
-> Simulation and fake hardware (`use_fake_hardware:=true`, Gazebo) do not use
-> the libfranka rate limits, so they work with any build.
+> On connect, `robot_type` is checked against the robot type reported by the
+> connected robot. A mismatch stops the hardware interface with an error instead
+> of applying the wrong limits.
 
 ## Table of Contents
 
@@ -42,8 +31,7 @@
 - [Setup](#setup)
   - [Local Machine Installation](#local-machine-installation)
   - [Docker Container Installation](#docker-container-installation)
-  - [Select the Diana arm for libfranka (static build)](#select-the-diana-arm-for-libfranka-static-build)
-  - [Switch to a different real robot](#switch-to-a-different-real-robot)
+  - [Diana arm types and rate limits](#diana-arm-types-and-rate-limits)
 - [Test the Setup](#test-the-setup)
 - [Troubleshooting](#troubleshooting)
   - [libfranka: UDP receive: Timeout error](#libfranka-udp-receive-timeout-error)
@@ -100,7 +88,7 @@ The workspace mirrors the _franka_ros2_ structure:
 | `diana_gazebo` | Gazebo bringup (`diana_gazebo_bringup`) and Gazebo hardware interface (`diana_gazebo_hardware`). |
 | `diana_gripper` | Diana gripper interface. |
 | `diana_ros2` | Meta package that pulls in the whole stack. |
-| `libfranka` | Cloned as a dependency through [diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay) (see `dependency.repos`): the versioned overlay tag, together with one per-arm Diana patch, selects the upstream libfranka version and builds it for a single arm type. |
+| `libdiana` | Cloned from the `libfranka_for_diana` repository as a dependency (see `dependency.repos`). A fork of libfranka that selects the Diana rate limits at runtime from the arm type (CMake package `Diana`, target `Diana::Diana`; headers and the `franka::` namespace are unchanged). |
 
 ## Caution
 
@@ -170,30 +158,21 @@ source /opt/ros/humble/setup.sh
    ```bash
    vcs import src < src/dependency.repos --recursive --skip-existing
    ```
-   `--recursive` is required: it also clones the `libfranka` submodule of
-   `diana_libfranka_overlay`.
+   This clones `libfranka_for_diana` (the `libdiana` package) and
+   `diana_description` into `src`.
 
-4. **Select your Diana arm and patch libfranka (required for real robots):**
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
-   ```
-   The script must run before the first build. Without it, libfranka is built
-   unpatched, with the upstream Franka FR3 limits. See
-   [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
-
-5. **Detect and install project dependencies:**
+4. **Detect and install project dependencies:**
    ```bash
    rosdep install --from-paths src --ignore-src --rosdistro humble -y
    ```
 
-6. **Build:**
+5. **Build:**
    ```bash
    # use the --symlinks option to reduce disk usage, and facilitate development.
    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
    ```
 
-7. **Adjust Environment:**
+6. **Adjust Environment:**
    ```bash
    # Adjust environment to recognize packages and dependencies in your newly built ROS 2 workspace.
    source install/setup.sh
@@ -247,26 +226,17 @@ the setup guide from
    The container entrypoint already runs `vcs import` to clone the latest
    dependencies into `/ros2_ws/src`.
 
-6. **Select your Diana arm and patch libfranka (required for real robots):**
-
-   Inside the container, from `/ros2_ws`:
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
-   ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
-
-7. **Build the workspace:**
+6. **Build the workspace:**
    ```bash
    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
    ```
 
-8. **Source the built workspace:**
+7. **Source the built workspace:**
    ```bash
    source install/setup.bash
    ```
 
-9. **When you are done, you can exit the shell and delete the container:**
+8. **When you are done, you can exit the shell and delete the container:**
    ```bash
    docker compose down -t 0
    ```
@@ -281,165 +251,47 @@ the setup guide from
 
    The container will be built automatically, as required.
 
-4. **Select your Diana arm and patch libfranka (required for real robots):**
+4. **Build the workspace:**
 
    Open a terminal in `/ros2_ws` and run:
-   ```bash
-   # replace <ARM> with the arm of your real robot: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
-   ```
-   See [Select the Diana arm for libfranka](#select-the-diana-arm-for-libfranka-static-build).
-
-5. **Build the workspace:**
    ```bash
    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
    ```
 
-6. **Source the built workspace environment:**
+5. **Source the built workspace environment:**
    ```bash
    source install/setup.bash
    ```
 
-### Select the Diana arm for libfranka (static build)
+### Diana arm types and rate limits
 
-> ⚠️ **The arm type is fixed when libfranka is compiled.** Build for the arm you
-> will actually connect to, and rebuild whenever you switch arms (see
-> [Switch to a different real robot](#switch-to-a-different-real-robot)).
+`dependency.repos` clones the `libfranka_for_diana` repository to
+`src/libfranka_for_diana`. It contains the ROS package `libdiana`, a fork of
+libfranka for the Diana robots. Every package that talks to libfranka
+uses it through `find_package(Diana)` and `<depend>libdiana</depend>`.
 
-`dependency.repos` clones
-[diana_libfranka_overlay](https://github.com/AgileRobots-APAC/diana_libfranka_overlay)
-to `src/diana_libfranka_overlay` and pins it to a versioned tag. The tag encodes
-both the overlay release and the upstream libfranka version, and ends with the
-target arm. The script reads the exact tag from `dependency.repos` and replaces
-only its arm suffix. Updating `dependency.repos` is therefore sufficient when
-the overlay or libfranka version changes.
+The rate limits of all supported arms are built into the same library. The arm
+type is chosen at runtime from the `robot_type` parameter of the hardware
+interface (set by the `robot_type` launch argument or in `diana.config.yaml`):
 
-The overlay contains upstream libfranka as a git submodule
-(`src/diana_libfranka_overlay/libfranka`, the package colcon builds) and one
-patch per arm. The patch replaces `include/franka/rate_limiting.h` with the
-limits for that arm.
+| Real robot | `robot_type` | libdiana arm type |
+|---|---|---|
+| Diana3 | `diana3` | `franka::ArmType::kDiana3` |
+| Diana7 | `diana7` | `franka::ArmType::kDiana7` |
+| Diana7G2 | `diana7g2` | `franka::ArmType::kDiana7G2` |
 
-For example, if `dependency.repos` pins
-`v1.2.0-libfranka0.22.0-diana3`, selecting `diana7` checks out
-`v1.2.0-libfranka0.22.0-diana7`.
+When the hardware interface connects to the robot:
 
-| Real robot | `robot_type` / script argument | Overlay tag | Patch |
-|---|---|---|---|
-| Diana3 | `diana3` | `<release>-libfranka<libfranka-version>-diana3` | `patches/diana3.patch` |
-| Diana7 | `diana7` | `<release>-libfranka<libfranka-version>-diana7` | `patches/diana7.patch` |
-| Diana7G2 | `diana7g2` | `<release>-libfranka<libfranka-version>-diana7g2` | `patches/diana7g2.patch` |
+- an unsupported `robot_type` stops it with an `Invalid 'robot_type' parameter`
+  error;
+- a `robot_type` that does not match the robot type reported by the connected
+  robot stops it with an error as well, so the limits of the wrong arm are never
+  applied.
 
-Use `scripts/select_diana_arm.sh` to select the arm. Run it from the workspace
-root (`~/diana_ros2_ws` locally, `/ros2_ws` in Docker):
-
-```bash
-src/scripts/select_diana_arm.sh diana3     # or diana7 / diana7g2
-```
-
-The script:
-
-1. removes the previously applied arm patch from the libfranka submodule;
-2. reads the overlay tag from `dependency.repos`, replaces its arm suffix with
-   the requested arm, and checks out that tag and its pinned libfranka commit;
-3. applies `patches/<arm>.patch`;
-4. checks that `rate_limiting.h` now holds the limits for `<arm>`, and prints
-   the rebuild command.
-
-It does not delete your own work. If the libfranka submodule or the overlay
-has changes that are not a Diana arm patch, it stops and lists them. Save them,
-then re-run with `--force` to discard the libfranka changes.
-
-Other useful options (see `src/scripts/select_diana_arm.sh --help`):
-
-```bash
-src/scripts/select_diana_arm.sh --status            # show which arm libfranka is patched for
-src/scripts/select_diana_arm.sh diana7 --no-fetch   # skip 'git fetch' (offline)
-```
-
-After the script, the libfranka submodule shows as modified in `git status`.
-This is expected. Continue with the build step of your installation method.
-
-To check the arm that is actually **installed** after building:
-
-```bash
-grep -n "kMaxTranslationalJerk =" install/libfranka/include/franka/rate_limiting.h
-```
-
-| Value | Arm |
-|---|---|
-| `2500` | Diana3 |
-| `3000.0` | Diana7 |
-| `5000.0` | Diana7G2 |
-| `4500.0` | **Not patched** (upstream Franka FR3 limits). Do not use with a Diana robot |
-
-If an older checkout left a separate `src/libfranka` in your workspace, remove
-it. Otherwise colcon finds two packages named `libfranka` and stops with a
-duplicate-package error. The script warns about this.
-
-<details>
-<summary>Manual steps (what the script does)</summary>
-
-Run from the workspace root, with `ARM` set to `diana3`, `diana7` or `diana7g2`.
-The `reset`/`clean` commands delete **all** local changes and untracked files in
-the libfranka submodule.
-
-```bash
-ARM=diana3
-OVERLAY_TAG="$(
-  awk '
-    $1 == "diana_libfranka_overlay:" { in_overlay = 1; next }
-    in_overlay && $1 == "version:" { print $2; exit }
-    in_overlay && /^  [^ ]/ { exit }
-  ' src/dependency.repos
-)"
-OVERLAY_TAG="${OVERLAY_TAG%-*}-${ARM}"
-git -C src/diana_libfranka_overlay/libfranka reset --hard
-git -C src/diana_libfranka_overlay/libfranka clean -fd
-cd src/diana_libfranka_overlay
-git fetch --tags
-git switch --detach "${OVERLAY_TAG}"
-git submodule update --init --recursive
-git -C libfranka apply --check ../patches/${ARM}.patch
-git -C libfranka apply ../patches/${ARM}.patch
-cd ../..
-```
-
-The patch path is relative to the `libfranka` directory because of `-C`.
-
-</details>
-
-### Switch to a different real robot
-
-> ⚠️ **You must recompile when you connect to a different Diana model.**
-> Changing `robot_type` alone does **not** change the rate limits compiled into
-> libfranka.
-
-Run these commands from the workspace root:
-
-1. **Select the new arm:**
-   ```bash
-   # replace <ARM> with the new arm: diana3, diana7 or diana7g2
-   src/scripts/select_diana_arm.sh <ARM>
-   ```
-
-2. **Rebuild libfranka and every package that depends on it.** Packages such as
-   `diana_hardware` compile the rate-limit constants from the libfranka headers
-   into their own binaries, so rebuilding only libfranka is not enough:
-   ```bash
-   colcon build --symlink-install --packages-above libfranka --cmake-clean-first \
-     --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
-   ```
-   If you are not sure the rebuild picked up the change, do a full clean build
-   instead:
-   ```bash
-   rm -rf build install log
-   colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
-   ```
-
-3. **Source the workspace again and launch with the matching `robot_type`:**
-   ```bash
-   source install/setup.bash
-   ```
+To switch to a different real robot, launch with its `robot_type`. No rebuild is
+needed. Different Diana models can also be used at the same time (e.g. a
+multi-robot `diana.config.yaml` mixing `diana3` and `diana7`): every connection
+uses the limits of its own `robot_type`.
 
 ## Test the Setup
 

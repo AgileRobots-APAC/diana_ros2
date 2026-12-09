@@ -11,7 +11,6 @@ what hardware they require.
 | Fake-hardware integration | ❌ | launch_testing | Verify controller lifecycle with `mock_components/GenericSystem` |
 | Interface validation | ❌ | pytest | Assert URDF xacro expands to correct ros2_control interfaces |
 | Launch file parsing | ❌ | pytest | Verify all launch files import and generate valid descriptions |
-| Teleop plumbing | ❌ | launch_testing | Verify Joy→cmd_vel pipeline works |
 | Hardware smoke tests | ✅ | launch_testing | Run controllers on real robot for fixed duration |
 
 ## File Layout
@@ -85,7 +84,9 @@ colcon test --packages-select diana_bringup \
 colcon test --packages-select diana_bringup \
   --ctest-args --tests-regex 'test_diana_arm|test_launch|test_xacro'
 
-# Hardware tests (requires ROBOT_TYPE and ROBOT_IP, ROBOT_TYPE must match the arm libfranka is built for)
+# Hardware tests on one robot (requires ROBOT_TYPE and ROBOT_IP; ROBOT_TYPE must match the connected
+# robot, ROBOT_IP may be an IP address or a host name). To test every reachable arm, use
+# src/diana_ros2/scripts/run_hardware_tests.sh instead (usage in the header of the script).
 colcon build --packages-select diana_bringup \
   --cmake-args -DROBOT_TYPE=<diana3|diana7|diana7g2> -DROBOT_IP=<ip>
 colcon test --packages-select diana_bringup \

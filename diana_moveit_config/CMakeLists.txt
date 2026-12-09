@@ -28,8 +28,13 @@ if(BUILD_TESTING)
   endfunction()
 
   find_package(ament_cmake_pytest REQUIRED)
-  add_ros_isolated_launch_test(test/test_diana3_moveit_planning_smoke.py TIMEOUT 120)
-  add_ros_isolated_launch_test(test/test_diana7g2_moveit_planning_smoke.py TIMEOUT 120)
+  ament_add_pytest_test(test_moveit_launch_logic test/test_moveit_launch_logic.py)
+  foreach(robot_type diana3 diana7 diana7g2)
+    add_ros_isolated_launch_test(test/test_moveit_planning_smoke.py
+      TARGET test_moveit_planning_smoke_${robot_type}
+      ARGS "robot_type:=${robot_type}"
+      TIMEOUT 120)
+  endforeach()
 endif()
 
 ament_package()

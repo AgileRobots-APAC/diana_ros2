@@ -23,7 +23,7 @@ find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 
-find_package(Franka 0.13.2 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 
 
 ament_python_install_package(${PROJECT_NAME})

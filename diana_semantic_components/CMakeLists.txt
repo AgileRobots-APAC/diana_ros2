@@ -14,7 +14,7 @@ endif()
 option(CHECK_TIDY "Adds clang-tidy tests" OFF)
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
-    Franka
+    Diana
     diana_hardware
     diana_msgs
     geometry_msgs
@@ -30,7 +30,7 @@ foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
 
-find_package(Franka 0.13.0 REQUIRED)
+find_package(Diana 1.0.0 REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(controller_interface REQUIRED)
 
@@ -48,9 +48,9 @@ add_library(
 target_include_directories(
   diana_semantic_components PRIVATE include ${EIGEN3_INCLUDE_DIRS})
 
-target_link_libraries(diana_semantic_components Franka::Franka Eigen3::Eigen)
+target_link_libraries(diana_semantic_components Diana::Diana Eigen3::Eigen)
 
-ament_target_dependencies(diana_semantic_components Franka sensor_msgs
+ament_target_dependencies(diana_semantic_components Diana sensor_msgs
                           geometry_msgs controller_interface ${THIS_PACKAGE_INCLUDE_DEPENDS})
 
 install(TARGETS diana_semantic_components DESTINATION lib)
@@ -93,7 +93,7 @@ if(BUILD_TESTING)
     diana_msgs
     sensor_msgs
     geometry_msgs
-    Franka
+    Diana
   )
   ament_add_gmock(test_diana_robot_model test/diana_robot_model_test.cpp)
   target_include_directories(test_diana_robot_model PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -107,7 +107,7 @@ if(BUILD_TESTING)
     diana_msgs
     sensor_msgs
     geometry_msgs
-    Franka
+    Diana
   )
 
   ament_add_gmock(

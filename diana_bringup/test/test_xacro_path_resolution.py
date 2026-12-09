@@ -107,55 +107,5 @@ class TestXacroPathResolution:
         assert root.tag == 'robot', f'Expected <robot> root, got <{root.tag}>'
 
 
-# ---------------------------------------------------------------------------
-# Gazebo-specific contract: TMR variants must emit ros2_control + gz plugin
-# ---------------------------------------------------------------------------
-
-GAZEBO_TMR_ENTRIES = [
-
-]
-
-
-@pytest.mark.parametrize(
-    'description,package,path_parts,mappings',
-    GAZEBO_TMR_ENTRIES,
-    ids=[e[0] for e in GAZEBO_TMR_ENTRIES],
-)
-class TestGazeboTmrContract:
-    """Gazebo TMR variants must contain ros2_control and gz_ros2_control plugin."""
-
-    def test_contains_ros2_control_element(
-        self, description, package, path_parts, mappings
-    ):
-        """At least one <ros2_control> block present for controller_manager."""
-        xacro_file = _share(package, *path_parts)
-        xml_str = _expand(xacro_file, mappings)
-        root = ET.fromstring(xml_str)
-        ros2_control_blocks = root.findall('.//ros2_control')
-        assert len(ros2_control_blocks) > 0, (
-            'Gazebo TMR variant must emit at least one <ros2_control> block'
-        )
-
-    def test_contains_gz_ros2_control_plugin(
-        self, description, package, path_parts, mappings
-    ):
-        """A <gazebo> block with gz_ros2_control/GazeboSimSystem or similar plugin."""
-        xacro_file = _share(package, *path_parts)
-        xml_str = _expand(xacro_file, mappings)
-        root = ET.fromstring(xml_str)
-        # Look for gz_ros2_control plugin in any <gazebo> block
-        gazebo_blocks = root.findall('.//gazebo')
-        plugin_found = False
-        for gz in gazebo_blocks:
-            for plugin in gz.findall('.//plugin'):
-                plugin_text = ET.tostring(plugin, encoding='unicode')
-                if 'gz_ros2_control' in plugin_text or 'ign_ros2_control' in plugin_text:
-                    plugin_found = True
-                    break
-        assert plugin_found, (
-            'Gazebo TMR variant must include a gz_ros2_control or ign_ros2_control plugin'
-        )
-
-
 if __name__ == '__main__':
     pytest.main([__file__])
