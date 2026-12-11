@@ -76,6 +76,45 @@ if(BUILD_TESTING)
       endforeach()
     endif()
   endforeach()
+
+  # Cover all six ordered mixed-model Duo combinations.
+  foreach(left_model IN ITEMS diana3 diana7 diana7g2)
+    foreach(right_model IN ITEMS diana3 diana7 diana7g2)
+      if("${left_model}" STREQUAL "${right_model}")
+        continue()
+      endif()
+
+      set(target moveit_duo_fake_${left_model}_${right_model})
+      add_launch_test(test/test_moveit_integration.py
+        RUNNER "${ament_cmake_ros_DIR}/run_test_isolated.py"
+        TARGET ${target} TIMEOUT 420
+        ARGS
+          test_model:=${left_model}
+          test_right_model:=${right_model}
+          test_case:=duo_fake)
+      set_tests_properties(${target} PROPERTIES
+        ENVIRONMENT_MODIFICATION
+          "ROS_DOMAIN_ID=unset:;DISABLE_ROS_ISOLATION=unset:"
+      )
+
+      if(ENABLE_GAZEBO_TESTS)
+        set(target moveit_duo_gazebo_${left_model}_${right_model})
+        add_launch_test(test/test_moveit_integration.py
+          RUNNER "${GAZEBO_TEST_RUNNER}"
+          TARGET ${target} TIMEOUT 480
+          ARGS
+            test_model:=${left_model}
+            test_right_model:=${right_model}
+            test_case:=duo_gazebo)
+        set_tests_properties(${target} PROPERTIES
+          RUN_SERIAL TRUE
+          ENVIRONMENT_MODIFICATION
+            "ROS_DOMAIN_ID=unset:;DISABLE_ROS_ISOLATION=unset:"
+        )
+      endif()
+    endforeach()
+  endforeach()
+  
 endif()
 
 ament_package()

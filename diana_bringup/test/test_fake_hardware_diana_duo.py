@@ -17,7 +17,6 @@
 
 import unittest
 
-### Temporarily require identical arm types for Diana Duo. ###
 from pathlib import Path
 import tempfile
 
@@ -27,7 +26,6 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration
 import rclpy
 import yaml
-###############################################################
 
 from diana_bringup.testing.fake_hardware_test_base import (
     collect_unexpected_error_lines,
@@ -48,18 +46,8 @@ import launch_testing.actions
 
 
 CONTROLLER_NAME = 'diana_duo_joint_impedance_example_controller'
-### Temporarily require identical arm types for Diana Duo. ###
-# ARM_CONFIGURATIONS = (
-#     ('left', 'diana3'),
-#     ('right', 'diana7g2'),
-# )
-# EXPECTED_JOINT_NAMES = {
-#     f'{arm_prefix}_{robot_type}_joint{joint_index}'
-#     for arm_prefix, robot_type in ARM_CONFIGURATIONS
-#     for joint_index in range(1, 8)
-# }
 DUO_TEST_MODELS = ('diana3', 'diana7', 'diana7g2')
-###############################################################
+
 
 
 class TestFakeHardwareDianaDuo(FakeHardwareTestBase):
@@ -67,15 +55,12 @@ class TestFakeHardwareDianaDuo(FakeHardwareTestBase):
 
     NODE_NAME = 'fake_hardware_diana_duo_test'
 
-    ### Temporarily require identical arm types for Diana Duo. ###
-    # def test_duo_controller_activates(self):
     @classmethod
     def setUpClass(cls):
         """Do not pass launch-testing arguments to the ROS context."""
         rclpy.init(args=[])
 
     def test_duo_controller_activates(self, test_args):
-    ###############################################################
         """Verify dual-arm controller activates and both arms publish."""
         self.wait_for_stack_ready()
         self.assertTrue(
@@ -87,20 +72,21 @@ class TestFakeHardwareDianaDuo(FakeHardwareTestBase):
         )
 
         joint_state = self.wait_for_joint_states(min_joints=14)
-        ### Temporarily require identical arm types for Diana Duo. ###
-        # self.assertTrue(
-        #     EXPECTED_JOINT_NAMES.issubset(set(joint_state.name))
-        # )
-        robot_type = test_args.get('test_robot_type', 'diana3')
+        left_type = test_args.get('test_robot_type', 'diana3')
+        right_type = (
+            test_args.get('test_right_robot_type', '') or left_type
+        )
         expected_joint_names = {
             f'{arm_prefix}_{robot_type}_joint{joint_index}'
-            for arm_prefix in ('left', 'right')
+            for arm_prefix, robot_type in (
+                ('left', left_type),
+                ('right', right_type),
+            )
             for joint_index in range(1, 8)
         }
         self.assertTrue(
             expected_joint_names.issubset(set(joint_state.name))
         )
-        ###############################################################
 
 
 @launch_testing.post_shutdown_test()
@@ -117,53 +103,16 @@ class TestFakeHardwareDianaDuoShutdown(unittest.TestCase):
             f'Found unexpected [ERROR] log messages: {error_lines}',
         )
 
-
-### Temporarily require identical arm types for Diana Duo. ###
-# def generate_test_description():
-#     """Create the Diana Duo fake-hardware launch for integration tests."""
-#     diana_duo_launch = IncludeLaunchDescription(
-#         PythonLaunchDescriptionSource(
-#             [
-#                 PathJoinSubstitution(
-#                     [
-#                         FindPackageShare('diana_bringup'),
-#                         'launch',
-#                         'diana_duo.launch.py',
-#                     ]
-#                 )
-#             ]
-#         ),
-#         launch_arguments={
-#             'robot_config_file': PathJoinSubstitution(
-#                 [
-#                     FindPackageShare('diana_bringup'),
-#                     'test',
-#                     'config',
-#                     'test_fake_hardware_diana_duo.config.yaml',
-#                 ]
-#             ),
-#             'controller_name': CONTROLLER_NAME,
-#         }.items(),
-#     )
-#
-#     return (
-#         LaunchDescription(
-#             [
-#                 diana_duo_launch,
-#                 launch_testing.actions.ReadyToTest(),
-#             ]
-#         ),
-#         {},
-#     )
 def generate_test_description():
-    """Create one fake-hardware Duo launch per selected same-model pair."""
+    """Create the Diana Duo fake-hardware launch for integration tests."""
     def launch_case(context):
-        robot_type = LaunchConfiguration('test_robot_type').perform(context)
+        left_type = LaunchConfiguration('test_robot_type').perform(context)
+        right_type = (LaunchConfiguration('test_right_robot_type').perform(context) or left_type)
         config_path = (Path(get_package_share_directory('diana_bringup')) /
                        'test' / 'config' / 'test_fake_hardware_diana_duo.config.yaml')
         with config_path.open(encoding='utf-8') as stream:
             configs = yaml.safe_load(stream)
-        configs['DIANA_DUO']['robot_types'] = repr([robot_type, robot_type])
+        configs['DIANA_DUO']['robot_types'] = repr([left_type, right_type])
         with tempfile.NamedTemporaryFile(mode='w', prefix='diana_duo_fake_test_',
                                          suffix='.yaml', delete=False) as stream:
             yaml.safe_dump(configs, stream)
@@ -185,11 +134,18 @@ def generate_test_description():
 
     return (
         LaunchDescription([
-            DeclareLaunchArgument('test_robot_type', default_value='diana3',
-                                  choices=DUO_TEST_MODELS),
+            DeclareLaunchArgument(
+                'test_robot_type',
+                default_value='diana3',
+                choices=DUO_TEST_MODELS,
+            ),
+            DeclareLaunchArgument(
+                'test_right_robot_type',
+                default_value='',
+                choices=('', *DUO_TEST_MODELS),
+            ),
             OpaqueFunction(function=launch_case),
             launch_testing.actions.ReadyToTest(),
         ]),
         {},
     )
-###############################################################

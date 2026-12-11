@@ -9,10 +9,7 @@
 # Per-arm DianaRobotStateBroadcaster instances are not automatically spawned.
 
 DIANA_DUO:
-  ### Temporarily require identical arm types for Diana Duo. ###
-  # robot_types: "['diana3','diana3']"  # Types of the robot arms (e.g., diana3).
-  robot_types: "['diana7g2','diana7g2']"  # Both arms must currently use the same robot type.
-  ###############################################################
+  robot_types: "['diana3','diana3']"  # Types of the robot arms (e.g., diana3).
   arm_prefixes: "['left','right']"  # Prefixes for the arms (used to identify each arm)
   robot_ips: "['192.168.10.75','192.168.10.76']"  # IP addresses of the robots
   load_gripper: "false"  # Reserved end-effector option. Disabled by default.

@@ -174,7 +174,7 @@ class TestDianaArmEffortGating:
 
     def test_effort_present_for_real_hardware(self, robot_type):
         """Real hardware includes effort command interface on all joints."""
-        components = load_diana_arm('robot_type', robot_ip='192.168.10.75')
+        components = load_diana_arm(robot_type, robot_ip='192.168.10.75')
         component = components[0]
         expected_names = {f'{robot_type}_joint{i}' for i in range(1, 8)}
         arm_joints = [j for j in component.joints if j.name in expected_names]
@@ -189,7 +189,7 @@ class TestDianaArmEffortGating:
 
     def test_effort_absent_in_gazebo_without_gazebo_effort(self, robot_type):
         """Gazebo without gazebo_effort omits effort to prevent invalid torque commands."""
-        components = load_diana_arm_gazebo('robot_type', hand='true', gazebo_effort='false')
+        components = load_diana_arm_gazebo(robot_type, hand='true', gazebo_effort='false')
         component = components[0]
         expected_names = {f'{robot_type}_joint{i}' for i in range(1, 8)}
         arm_joints = [j for j in component.joints if j.name in expected_names]
@@ -204,7 +204,7 @@ class TestDianaArmEffortGating:
 
     def test_effort_present_in_gazebo_with_gazebo_effort(self, robot_type):
         """Gazebo with gazebo_effort=true enables effort for torque-capable simulation."""
-        components = load_diana_arm_gazebo('robot_type', hand='true', gazebo_effort='true')
+        components = load_diana_arm_gazebo(robot_type, hand='true', gazebo_effort='true')
         component = components[0]
         expected_names = {f'{robot_type}_joint{i}' for i in range(1, 8)}
         arm_joints = [j for j in component.joints if j.name in expected_names]

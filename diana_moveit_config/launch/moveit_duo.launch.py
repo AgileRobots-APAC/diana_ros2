@@ -18,7 +18,10 @@
 import os
 
 from ament_index_python.packages import get_package_share_directory
-from diana_bringup.launch_utils import parse_string_list
+from diana_bringup.launch_utils import (
+    parse_string_list,
+    validate_duo_robot_types,
+)
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.actions import OpaqueFunction
@@ -57,11 +60,7 @@ def generate_robot_nodes(context, *args, **kwargs):
     robot_types = parse_string_list(str(config["robot_types"]))
     arm_prefixes = parse_string_list(str(config["arm_prefixes"]))
 
-    supported_types = ("diana3", "diana7", "diana7g2")
-    if not isinstance(robot_types, list) or robot_types not in [
-        [model, model] for model in supported_types
-    ]:
-        raise ValueError("robot_types must contain two identical supported Diana models")
+    validate_duo_robot_types(robot_types)
 
     if (
         not isinstance(arm_prefixes, list)
@@ -86,7 +85,6 @@ def generate_robot_nodes(context, *args, **kwargs):
         or str(config.get("use_rviz", True))
     ).strip().lower()
 
-    robot_type_str = robot_types[0]
     namespace = str(config.get("namespace", "")).strip("/")
     namespace_prefix = f"/{namespace}" if namespace else ""
     controller_manager = f"{namespace_prefix}/controller_manager"
@@ -125,12 +123,26 @@ def generate_robot_nodes(context, *args, **kwargs):
     }
 
     # Controller manager and trajectory controller parameters.
-    arm_group = f"{robot_type_str}_arm"
-    source_controller = f"{arm_group}_controller"
-    source_joints = [f"{robot_type_str}_joint{index}" for index in range(1, 8)]
+    # Derive controller names and joints from each arm's own model.
+    arm_configs = []
+
+    for prefix, model in zip(arm_prefixes, robot_types):
+        source_controller = f"{model}_arm_controller"
+        source_joints = [
+            f"{model}_joint{index}" for index in range(1, 8)
+        ]
+        arm_configs.append({
+            "controller": f"{prefix}_{source_controller}",
+            "model": model,
+            "source_controller": source_controller,
+            "source_joints": source_joints,
+            "joints": [
+                f"{prefix}_{joint}" for joint in source_joints
+            ],
+        })
+
     controller_joints = {
-        f"{prefix}_{source_controller}": [f"{prefix}_{joint}" for joint in source_joints]
-        for prefix in arm_prefixes
+        arm["controller"]: arm["joints"] for arm in arm_configs
     }
     controller_manager_parameters = {
         "update_rate": 1000,
@@ -141,25 +153,46 @@ def generate_robot_nodes(context, *args, **kwargs):
         },
     }
 
-    real_gains = {}
     if not is_fake:
-        controller_yaml = load_yaml(
-            "diana_moveit_config",
-            os.path.join("config", robot_type_str, "ros_controllers.yaml"),
-        )
-        source_params = controller_yaml["/**"][source_controller]["ros__parameters"]
-        if source_params["command_interfaces"] != ["effort"]:
-            raise ValueError(f"{source_controller} must use the effort interface")
-        if source_params["state_interfaces"] != ["position", "velocity"]:
-            raise ValueError(
-                f"{source_controller} must use position and velocity state interfaces"
+        # Each physical arm uses gains from its own model.
+        for arm in arm_configs:
+            controller_yaml = load_yaml(
+                "diana_moveit_config",
+                os.path.join(
+                    "config",
+                    arm["model"],
+                    "ros_controllers.yaml",
+                ),
             )
+            source_controller = arm["source_controller"]
+            source_params = controller_yaml["/**"][
+                source_controller
+            ]["ros__parameters"]
 
-        real_gains = source_params["gains"]
-        if source_params["joints"] != source_joints or set(real_gains) != set(source_joints):
-            raise ValueError(
-                f"{source_controller} must define the seven expected joints and gains"
-            )
+            if source_params["command_interfaces"] != ["effort"]:
+                raise ValueError(
+                    f"{source_controller} must use the effort interface"
+                )
+
+            if source_params["state_interfaces"] != [
+                "position", "velocity"
+            ]:
+                raise ValueError(
+                    f"{source_controller} must use position "
+                    "and velocity states"
+                )
+
+            gains = source_params["gains"]
+            if (
+                source_params["joints"] != arm["source_joints"]
+                or set(gains) != set(arm["source_joints"])
+            ):
+                raise ValueError(
+                    f"{source_controller} must define "
+                    "seven matching joints and gains"
+                )
+
+            arm["gains"] = gains
 
         manager_thread_priority = 97
         if not manager_thread_priority < hardware_thread_priority <= 99:
@@ -167,7 +200,9 @@ def generate_robot_nodes(context, *args, **kwargs):
                 "For real Duo hardware, thread_priority must be 98 or 99 "
                 "because the controller manager uses priority 97"
             )
-        controller_manager_parameters["thread_priority"] = manager_thread_priority
+        controller_manager_parameters[
+            "thread_priority"
+        ] = manager_thread_priority
 
     # Publish TF and aggregate joint states.
     robot_state_publisher = Node(
@@ -212,7 +247,9 @@ def generate_robot_nodes(context, *args, **kwargs):
     ]
 
     command_interface = "position" if is_fake else "effort"
-    for controller, joints in controller_joints.items():
+    for arm in arm_configs:
+        controller = arm["controller"]
+        joints = arm["joints"]
         controller_ros_args = [
             "--ros-args",
             "-p", f"joints:=[{','.join(joints)}]",
@@ -220,10 +257,15 @@ def generate_robot_nodes(context, *args, **kwargs):
             "-p", "state_interfaces:=[position,velocity]",
         ]
         if not is_fake:
-            for source_joint, joint in zip(source_joints, joints):
-                for gain_name, value in real_gains[source_joint].items():
+            for source_joint, joint in zip(
+                arm["source_joints"], joints
+            ):
+                for gain_name, value in arm["gains"][
+                    source_joint
+                ].items():
                     controller_ros_args.extend([
-                        "-p", f"gains.{joint}.{gain_name}:={float(value)!r}",
+                        "-p",
+                        f"gains.{joint}.{gain_name}:={float(value)!r}",
                     ])
 
         load_controllers.append(

@@ -458,3 +458,118 @@ def test_launch_rejects_unsupported_robot_type(launch_file, robot_type):
     context = make_context(robot_type=robot_type)
     with pytest.raises(RuntimeError):
         declaration.execute(context)
+
+
+@pytest.mark.parametrize('left_model', ARM_ROBOT_TYPES)
+@pytest.mark.parametrize('right_model', ARM_ROBOT_TYPES)
+def test_duo_planning_configs_match_each_arm(
+    tmp_path, left_model, right_model
+):
+    """Match each arm's planning parameters to its own model."""
+    config_file = tmp_path / 'duo.yaml'
+    config_file.write_text(
+        yaml.safe_dump({
+            'DIANA_DUO': {
+                'robot_types': repr([left_model, right_model]),
+                'arm_prefixes': repr(['left', 'right']),
+                'namespace': '',
+            }
+        }),
+        encoding='utf-8',
+    )
+
+    module = load_launch_module('move_group_duo.launch.py')
+    context = make_context(
+        robot_config_file=str(config_file),
+        use_rviz='false',
+        use_sim_time='false',
+        rviz_config_file='moveit_diana_duo.rviz',
+        robot_description_file='',
+        diana_duo_robot_description_xml='',
+        diana_gazebo_description_xml='',
+    )
+    actions = module.generate_robot_nodes(context)
+    parameters = merged_parameters(
+        nodes_by_executable(actions)['move_group']
+    )
+
+    share = get_package_share_directory('diana_moveit_config')
+
+    def source_yaml(model, filename):
+        path = os.path.join(share, 'config', model, filename)
+        with open(path, encoding='utf-8') as stream:
+            return yaml.safe_load(stream)
+
+    expected_groups = set()
+    expected_joints = set()
+    expected_planners = {}
+    expected_controllers = []
+
+    manager = parameters['moveit_simple_controller_manager']
+    planning = parameters['robot_description_planning']
+    ompl = parameters['ompl']
+
+    for prefix, model in (
+        ('left', left_model),
+        ('right', right_model),
+    ):
+        source_group = f'{model}_arm'
+        group = f'{prefix}_{source_group}'
+        joints = [
+            f'{prefix}_{model}_joint{i}' for i in range(1, 8)
+        ]
+        controller = f'{group}_controller'
+
+        expected_groups.add(group)
+        expected_joints.update(joints)
+        expected_controllers.append(controller)
+
+        kinematics = source_yaml(model, 'kinematics.yaml')
+        assert (
+            parameters['robot_description_kinematics'][group]
+            == kinematics[source_group]
+        )
+
+        limits = source_yaml(model, 'joint_limits.yaml')
+        for joint, settings in limits['joint_limits'].items():
+            assert (
+                planning['joint_limits'][f'{prefix}_{joint}']
+                == settings
+            )
+
+        source_ompl = source_yaml(model, 'ompl_planning.yaml')
+        planner_ids = {
+            name: f'{prefix}_{name}'
+            for name in source_ompl['planner_configs']
+        }
+        expected_planners.update({
+            planner_ids[name]: settings
+            for name, settings
+            in source_ompl['planner_configs'].items()
+        })
+
+        expected_group = dict(source_ompl[source_group])
+        expected_group['planner_configs'] = [
+            planner_ids[name]
+            for name in expected_group['planner_configs']
+        ]
+        if 'default_planner_config' in expected_group:
+            expected_group['default_planner_config'] = planner_ids[
+                expected_group['default_planner_config']
+            ]
+
+        assert ompl[group] == expected_group
+        assert manager[controller]['joints'] == joints
+        assert manager[controller]['type'] == 'FollowJointTrajectory'
+        assert (
+            manager[controller]['action_ns']
+            == 'follow_joint_trajectory'
+        )
+
+    assert (
+        set(parameters['robot_description_kinematics'])
+        == expected_groups
+    )
+    assert set(planning['joint_limits']) == expected_joints
+    assert ompl['planner_configs'] == expected_planners
+    assert manager['controller_names'] == expected_controllers

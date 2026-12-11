@@ -1,0 +1,119 @@
+# diana_ros2 CI: build the workspace and run every test that does not need a real robot.
+#
+# Pipelines run for
+#   - merge requests that target humble or jazzy (opened, or new commits pushed)
+#   - humble and jazzy themselves, i.e. after the "Merge" button, a direct push,
+#     or "Run pipeline" in the GitLab UI
+#
+# The job runs in the image diana_ros2_ci:<humble|jazzy>, which is built from the
+# Dockerfile of that branch and loaded on the runner host.
+#
+# This file is the same on humble and jazzy: the image is selected by the name of
+# the target branch.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(humble|jazzy)$/
+      variables:
+        CI_IMAGE_TAG: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+    - if: $CI_COMMIT_BRANCH =~ /^(humble|jazzy)$/
+      variables:
+        CI_IMAGE_TAG: $CI_COMMIT_BRANCH
+
+variables:
+  # Full history: the merge request job merges the target branch.
+  GIT_DEPTH: "0"
+  # GitHub is not reachable from the internal network: the dependencies are cloned from
+  # the internal GitLab (as franka_ros2 does in its Jenkinsfile). Their versions are
+  # read from dependency.repos.
+  # libfranka_for_diana provides the ROS package libdiana. It has no submodules:
+  # libfranka-common is part of the repository (common/).
+  LIBFRANKA_FOR_DIANA_REPO_URL: http://git.agile.sh/agileapac/dianaros2/libfranka_for_diana.git
+  DIANA_DESCRIPTION_REPO_URL: http://git.agile.sh/agileapac/dianaros2/diana_description.git
+  # ON adds the clang-tidy tests.
+  CHECK_TIDY: "ON"
+  # Build load: PARALLEL_WORKERS packages at a time, each with the make jobs of MAKEFLAGS.
+  PARALLEL_WORKERS: "2"
+  MAKEFLAGS: "-j4"
+
+build_and_test:
+  stage: test
+  # Only the runner that has the diana_ros2_ci images.
+  tags:
+    - diana-ros2
+  image:
+    name: diana_ros2_ci:$CI_IMAGE_TAG
+    # The entrypoint of the image is meant for interactive use.
+    entrypoint: [""]
+  timeout: 2h
+  # A newer pipeline of the same branch or merge request cancels this one.
+  interruptible: true
+  before_script:
+    # The checkout belongs to root, the job runs as the user of the image.
+    - git config --global --add safe.directory '*'
+    # Merge request: test the merge result, not only the source branch.
+    # A merge conflict fails the job here.
+    - |
+      if [ -n "$CI_MERGE_REQUEST_IID" ]; then
+        git fetch origin "+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        git -c user.name=gitlab-ci -c user.email=gitlab-ci@localhost \
+          merge --no-edit "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      fi
+  script:
+    # Dependencies: the versions come from dependency.repos, the repositories from the
+    # internal GitLab. The repository root is used as the colcon source directory.
+    - |
+      # The repositories are cloned with the token of the job.
+      with_token() {
+        printf '%s://gitlab-ci-token:%s@%s\n' \
+          "${1%%://*}" "$CI_JOB_TOKEN" "${1#*://}"
+      }
+
+      python3 - <<'PY' > /tmp/dependency_sources
+      import yaml
+
+      with open("dependency.repos", encoding="utf-8") as stream:
+          repositories = yaml.safe_load(stream)["repositories"]
+
+      for name, config in repositories.items():
+          print(name, config["version"], config["url"])
+      PY
+
+      while read -r name version upstream_url; do
+        case "$name" in
+          libfranka_for_diana)
+            url="$(with_token "$LIBFRANKA_FOR_DIANA_REPO_URL")"
+            ;;
+          diana_description)
+            url="$(with_token "$DIANA_DESCRIPTION_REPO_URL")"
+            ;;
+          *)
+            url="$upstream_url"
+            ;;
+        esac
+
+        echo "Cloning $name $version"
+        git clone --quiet --branch "$version" "$url" "$name" || exit 1
+      done < /tmp/dependency_sources
+    - source "/opt/ros/$ROS_DISTRO/setup.bash"
+    - >
+      colcon build --base-paths . --parallel-workers $PARALLEL_WORKERS
+      --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCHECK_TIDY=$CHECK_TIDY
+      -DBUILD_TESTS=OFF -DBUILD_TESTING=ON
+    - source install/setup.bash
+    # Not run:
+    #   - the real-robot tests (test_hardware_*)
+    #   - the packages of libfranka_for_diana: an external package with its own tests
+    #   - diana_gripper: no tests of its own, and its C++ linters have no sources to check
+    - >
+      colcon test --base-paths .
+      --packages-select-regex '^diana_.*'
+      --packages-skip diana_description diana_gripper
+      --executor sequential
+      --ctest-args -j1 -LE linter --exclude-regex test_hardware
+    - colcon test-result --verbose
+  artifacts:
+    when: always
+    expire_in: 2 weeks
+    reports:
+      junit: build/*/test_results/**/*.xml

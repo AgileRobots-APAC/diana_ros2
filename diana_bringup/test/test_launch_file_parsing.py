@@ -150,21 +150,14 @@ def test_duo_gazebo_spawn_exit(duo_gazebo_launch_module, returncode, is_shutdown
         assert callback(event, context, broadcaster) == [broadcaster]
 
 
-### Temporarily require identical arm types for Diana Duo. ###
-# @pytest.mark.parametrize('controller_name', ['', '   ', 'duo_motion'])
-# def test_duo_bringup_controller_override(monkeypatch, controller_name):
 @pytest.mark.parametrize('controller_name', ['', '   ', 'duo_motion'])
 @pytest.mark.parametrize('robot_type', ['diana3', 'diana7', 'diana7g2'])
 def test_duo_bringup_controller_override(monkeypatch, controller_name, robot_type):
-###############################################################
     """Use a single controller configuration and keep motion opt-in."""
     _, module = load_launch_module('diana_bringup', 'diana_duo.launch.py')
     monkeypatch.setattr(module, 'Node', lambda **kwargs: kwargs)
     monkeypatch.setattr(module, 'load_yaml', lambda _: {'DIANA_DUO': {
-        ### Temporarily require identical arm types for Diana Duo. ###
-        # 'robot_types': ['diana3', 'diana7'],
         'robot_types': [robot_type, robot_type],
-        ###############################################################
         'robot_ips': ['unused', 'unused'],
         'arm_prefixes': ['left', 'right'],
         'use_fake_hardware': 'true',
@@ -246,33 +239,44 @@ def test_bringup_controller_yaml_complete():
             assert 'ros__parameters' in wildcard[name]
 
 
-### Temporarily require identical arm types for Diana Duo. ###
 DUO_TEST_MODELS = ('diana3', 'diana7', 'diana7g2')
 DUO_TEST_MIXED_PAIRS = [
-    (left, right) for left in DUO_TEST_MODELS for right in DUO_TEST_MODELS
+    (left, right)
+    for left in DUO_TEST_MODELS
+    for right in DUO_TEST_MODELS
     if left != right
 ]
-DUO_SAME_TYPE_ERROR = 'Diana Duo currently requires two arms of the same robot type'
 
 
 @pytest.mark.parametrize('left,right', DUO_TEST_MIXED_PAIRS)
 @pytest.mark.parametrize('use_fake_hardware', ['true', 'false'])
-def test_duo_bringup_rejects_mixed_types(monkeypatch, left, right, use_fake_hardware):
-    """Reject mixed arms before creating nodes or processing the robot description."""
-    _, module = load_launch_module('diana_bringup', 'diana_duo.launch.py')
-    monkeypatch.setattr(module, 'load_yaml', lambda _: {'DIANA_DUO': {
-        'robot_types': [left, right],
-        'robot_ips': ['unused', 'unused'],
-        'arm_prefixes': ['left', 'right'],
-        'use_fake_hardware': use_fake_hardware,
-        'load_gripper': 'false',
-    }})
+def test_duo_bringup_accepts_mixed_types(
+        monkeypatch, left, right, use_fake_hardware):
+    """Pass both models to URDF and SRDF expansion without connecting."""
+    _, module = load_launch_module(
+        'diana_bringup', 'diana_duo.launch.py'
+    )
+    monkeypatch.setattr(module, 'load_yaml', lambda _: {
+        'DIANA_DUO': {
+            'robot_types': [left, right],
+            'robot_ips': ['unused', 'unused'],
+            'arm_prefixes': ['left', 'right'],
+            'use_fake_hardware': use_fake_hardware,
+            'load_gripper': 'false',
+        },
+    })
 
-    def unexpected_setup(*args, **kwargs):
-        pytest.fail('Mixed-model Duo must be rejected before node or URDF setup')
+    expansions = []
 
-    monkeypatch.setattr(module, 'Node', unexpected_setup)
-    monkeypatch.setattr(module.xacro, 'process_file', unexpected_setup)
+    def expand(path, **kwargs):
+        expansions.append(kwargs['mappings'])
+        return SimpleNamespace(
+            toprettyxml=lambda **kw: '<robot/>'
+        )
+
+    monkeypatch.setattr(module, 'Node', lambda **kwargs: kwargs)
+    monkeypatch.setattr(module.xacro, 'process_file', expand)
+
     context = LaunchContext()
     context.launch_configurations.update({
         'robot_config_file': 'unused.yaml',
@@ -280,52 +284,71 @@ def test_duo_bringup_rejects_mixed_types(monkeypatch, left, right, use_fake_hard
         'controller_name': '',
         'use_rviz': 'false',
     })
-    with pytest.raises(RuntimeError, match=DUO_SAME_TYPE_ERROR):
-        module.generate_robot_nodes(context)
+    module.generate_robot_nodes(context)
+
+    assert len(expansions) == 2
+    assert all(
+        module.parse_string_list(item['robot_types']) == [left, right]
+        for item in expansions
+    )
 
 
 @pytest.mark.parametrize('left', DUO_TEST_MODELS)
 @pytest.mark.parametrize('right', DUO_TEST_MODELS)
-def test_duo_gazebo_model_pairs(duo_gazebo_launch_module, left, right):
-    """Check the early Gazebo validation for all ordered model pairs."""
+def test_duo_gazebo_model_pairs(
+        duo_gazebo_launch_module, left, right):
+    """Accept every ordered pair of supported models."""
     context = LaunchContext()
     context.launch_configurations.update({
         'robot_type': 'diana3',
         'left_robot_type': left,
         'right_robot_type': right,
     })
-    if left == right:
-        assert duo_gazebo_launch_module.validate_duo_robot_types(context) == []
-        assert duo_gazebo_launch_module.get_robot_types(context) == [left, right]
-    else:
-        with pytest.raises(RuntimeError, match=DUO_SAME_TYPE_ERROR):
-            duo_gazebo_launch_module.validate_duo_robot_types(context)
+    assert (
+        duo_gazebo_launch_module.validate_duo_robot_types(context)
+        == []
+    )
+    assert (
+        duo_gazebo_launch_module.get_robot_types(context)
+        == [left, right]
+    )
 
 
-@pytest.mark.parametrize('model', DUO_TEST_MODELS)
-@pytest.mark.parametrize('left_override,right_override', [('', ''), ('', 'same'), ('same', '')])
-def test_duo_gazebo_default_model(duo_gazebo_launch_module, model,
-                                  left_override, right_override):
-    """Retain the default robot_type and optional per-arm overrides."""
+@pytest.mark.parametrize(
+    'default,left,right',
+    [
+        ('diana3', '', ''),
+        ('diana7', 'diana3', ''),
+        ('diana7', '', 'diana7g2'),
+        ('diana7g2', 'diana7', 'diana3'),
+    ],
+)
+def test_duo_gazebo_model_overrides(
+        duo_gazebo_launch_module, default, left, right):
+    """Resolve optional overrides independently for each arm."""
     context = LaunchContext()
     context.launch_configurations.update({
-        'robot_type': model,
-        'left_robot_type': model if left_override else '',
-        'right_robot_type': model if right_override else '',
-    })
-    assert duo_gazebo_launch_module.validate_duo_robot_types(context) == []
-    assert duo_gazebo_launch_module.get_robot_types(context) == [model, model]
-
-
-@pytest.mark.parametrize('left,right', [('diana3', ''), ('', 'diana7g2')])
-def test_duo_gazebo_rejects_partial_mixed_override(duo_gazebo_launch_module, left, right):
-    """Reject mixed models when only one arm overrides the default robot_type."""
-    context = LaunchContext()
-    context.launch_configurations.update({
-        'robot_type': 'diana7',
+        'robot_type': default,
         'left_robot_type': left,
         'right_robot_type': right,
     })
-    with pytest.raises(RuntimeError, match=DUO_SAME_TYPE_ERROR):
+    assert (
         duo_gazebo_launch_module.validate_duo_robot_types(context)
-###############################################################
+        == []
+    )
+    assert (
+        duo_gazebo_launch_module.get_robot_types(context)
+        == [left or default, right or default]
+    )
+
+
+def test_duo_gazebo_rejects_unknown_model(duo_gazebo_launch_module):
+    """Keep validation of unsupported arm models."""
+    context = LaunchContext()
+    context.launch_configurations.update({
+        'robot_type': 'diana3',
+        'left_robot_type': 'unknown',
+        'right_robot_type': 'diana7',
+    })
+    with pytest.raises(RuntimeError, match='Unsupported Diana Duo'):
+        duo_gazebo_launch_module.validate_duo_robot_types(context)
