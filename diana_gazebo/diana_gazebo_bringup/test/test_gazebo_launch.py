@@ -54,7 +54,7 @@ def generate_test_description():
             arguments.update(left_robot_type=left, right_robot_type=right,
                              with_sensors='false', controller_mode=mode,
                              gz_args='-r -s --headless-rendering')
-            if mode in ('velocity', 'gravity') or (mode == 'trajectory' and left != right):
+            if mode in ('velocity', 'gravity'):
                 raise ValueError('Unsupported Duo test combination')
         else:
             filename = 'gazebo_diana_arm_example_controller.launch.py'

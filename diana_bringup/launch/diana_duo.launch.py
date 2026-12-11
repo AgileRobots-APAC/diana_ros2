@@ -122,10 +122,6 @@ def generate_robot_nodes(context):
             f"Unsupported Diana robot types: {unsupported_types}"
         )
 
-    ### Temporarily require identical arm types for Diana Duo. ###
-    launch_utils.validate_duo_same_robot_type(robot_types_list)
-    ###############################################################
-
     duo_description_type = f"{robot_types_list[0]}_duo"
 
     # Build URDF path

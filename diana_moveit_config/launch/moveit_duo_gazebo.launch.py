@@ -15,12 +15,13 @@
 # Adapted from:
 # https://github.com/ros-planning/moveit_resources/blob/ca3f7930c630581b5504f3b22c40b4f82ee6369d/panda_moveit_config/launch/demo.launch.py
 
-"""Run same-model Diana Duo MoveIt planning and execution in Gazebo."""
-
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
-from diana_bringup.launch_utils import parse_string_list
+from diana_bringup.launch_utils import (
+    parse_string_list,
+    validate_duo_robot_types,
+)
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -64,16 +65,7 @@ def launch_simulation(context):
     robot_types = parse_string_list(str(config["robot_types"]))
     arm_prefixes = parse_string_list(str(config["arm_prefixes"]))
 
-    # Match the existing Duo MoveIt support scope.
-    supported_types = ("diana3", "diana7", "diana7g2")
-
-    if robot_types not in [
-        [model, model] for model in supported_types
-    ]:
-        raise ValueError(
-            "MoveIt + Gazebo Duo requires two identical "
-            "supported Diana models."
-        )
+    validate_duo_robot_types(robot_types)
 
     # The current Gazebo Duo launch uses fixed left/right prefixes
     # and the root controller manager namespace.
@@ -115,8 +107,8 @@ def launch_simulation(context):
         ),
         launch_arguments={
             "robot_type": robot_type,
-            "left_robot_type": robot_type,
-            "right_robot_type": robot_type,
+            "left_robot_type": robot_types[0],
+            "right_robot_type": robot_types[1],
             "load_gripper": "false",
             "with_sensors": "false",
             "namespace": "",

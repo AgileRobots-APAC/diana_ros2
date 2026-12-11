@@ -19,7 +19,10 @@ import os
 import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
-from diana_bringup.launch_utils import parse_string_list
+from diana_bringup.launch_utils import (
+    parse_string_list,
+    validate_duo_robot_types,
+)
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -54,11 +57,7 @@ def generate_robot_nodes(context, *args, **kwargs):
     robot_types = parse_string_list(str(config["robot_types"]))
     arm_prefixes = parse_string_list(str(config["arm_prefixes"]))
 
-    supported_types = ("diana3", "diana7", "diana7g2")
-    if not isinstance(robot_types, list) or robot_types not in [
-        [model, model] for model in supported_types
-    ]:
-        raise ValueError("robot_types must contain two identical supported Diana models")
+    validate_duo_robot_types(robot_types)
 
     if (
         not isinstance(arm_prefixes, list)
@@ -70,9 +69,7 @@ def generate_robot_nodes(context, *args, **kwargs):
 
     robot_type_str = robot_types[0]
     namespace = str(config.get("namespace", "")).strip("/")
-    arm_group = f"{robot_type_str}_arm"
     duo_type = f"{robot_type_str}_duo"
-    config_path = os.path.join("config", robot_type_str)
     use_rviz = IfCondition(LaunchConfiguration("use_rviz"))
 
     # Robot description and planning context.
@@ -123,30 +120,91 @@ def generate_robot_nodes(context, *args, **kwargs):
         )
     }
 
-    kinematics_yaml = load_yaml(
-        "diana_moveit_config", os.path.join(config_path, "kinematics.yaml")
-    )
-    kinematics_config = {
-        "robot_description_kinematics": {
-            f"{prefix}_{arm_group}": kinematics_yaml[arm_group]
-            for prefix in arm_prefixes
-        }
-    }
+    # Load planning parameters separately for each arm.
+    kinematics = {}
+    joint_limits = {"joint_limits": {}}
+    planner_configs = {}
+    group_planners = {}
 
-    joint_limits_yaml = load_yaml(
-        "diana_moveit_config", os.path.join(config_path, "joint_limits.yaml")
-    )
-    joint_limits_yaml["joint_limits"] = {
-        f"{prefix}_{joint}": limits
-        for prefix in arm_prefixes
-        for joint, limits in joint_limits_yaml["joint_limits"].items()
+    for prefix, model in zip(arm_prefixes, robot_types):
+        config_path = os.path.join("config", model)
+        arm_group = f"{model}_arm"
+        group_name = f"{prefix}_{arm_group}"
+
+        # Kinematics solver configuration.
+        kinematics_yaml = load_yaml(
+            "diana_moveit_config",
+            os.path.join(config_path, "kinematics.yaml"),
+        )
+        kinematics[group_name] = kinematics_yaml[arm_group]
+
+        # Joint limits.
+        limits_yaml = load_yaml(
+            "diana_moveit_config",
+            os.path.join(config_path, "joint_limits.yaml"),
+        )
+        joint_limits["joint_limits"].update({
+            f"{prefix}_{joint}": limits
+            for joint, limits in limits_yaml["joint_limits"].items()
+        })
+
+        # These settings apply to the whole planning configuration.
+        # Use the smaller default scaling factor if the models differ.
+        for key, value in limits_yaml.items():
+            if key == "joint_limits":
+                continue
+
+            if key in (
+                "default_velocity_scaling_factor",
+                "default_acceleration_scaling_factor",
+            ):
+                joint_limits[key] = min(
+                    joint_limits.get(key, value), value
+                )
+            elif key in joint_limits and joint_limits[key] != value:
+                raise ValueError(
+                    f"Conflicting joint-limit setting: {key}"
+                )
+            else:
+                joint_limits[key] = value
+
+        # OMPL planner configuration.
+        ompl_yaml = load_yaml(
+            "diana_moveit_config",
+            os.path.join(config_path, "ompl_planning.yaml"),
+        )
+
+        # Give planner IDs a prefix so settings from different
+        # models cannot overwrite each other.
+        planner_id_map = {
+            name: f"{prefix}_{name}"
+            for name in ompl_yaml["planner_configs"]
+        }
+        planner_configs.update({
+            planner_id_map[name]: settings
+            for name, settings in ompl_yaml["planner_configs"].items()
+        })
+
+        group_config = dict(ompl_yaml[arm_group])
+        group_config["planner_configs"] = [
+            planner_id_map[name]
+            for name in group_config["planner_configs"]
+        ]
+        if "default_planner_config" in group_config:
+            group_config["default_planner_config"] = planner_id_map[
+                group_config["default_planner_config"]
+            ]
+
+        group_planners[group_name] = group_config
+
+    kinematics_config = {
+        "robot_description_kinematics": kinematics
     }
-    joint_limits_config = {"robot_description_planning": joint_limits_yaml}
+    joint_limits_config = {
+        "robot_description_planning": joint_limits
+    }
 
     # Planning functionality.
-    ompl_planning_yaml = load_yaml(
-        "diana_moveit_config", os.path.join(config_path, "ompl_planning.yaml")
-    )
     ompl_planning_pipeline_config = {
         "planning_pipelines": ["ompl"],
         "default_planning_pipeline": "ompl",
@@ -163,20 +221,18 @@ def generate_robot_nodes(context, *args, **kwargs):
                 "default_planning_response_adapters/ValidateSolution",
                 "default_planning_response_adapters/DisplayMotionPath",
             ],
-            "planner_configs": ompl_planning_yaml["planner_configs"],
-            **{
-                f"{prefix}_{arm_group}": ompl_planning_yaml[arm_group]
-                for prefix in arm_prefixes
-            },
+            "planner_configs": planner_configs,
+            **group_planners,
         },
     }
 
     # Trajectory execution functionality.
     controller_joints = {
-        f"{prefix}_{arm_group}_controller": [
-            f"{prefix}_{robot_type_str}_joint{index}" for index in range(1, 8)
+        f"{prefix}_{model}_arm_controller": [
+            f"{prefix}_{model}_joint{index}"
+            for index in range(1, 8)
         ]
-        for prefix in arm_prefixes
+        for prefix, model in zip(arm_prefixes, robot_types)
     }
     moveit_controllers = {
         "moveit_controller_manager": (

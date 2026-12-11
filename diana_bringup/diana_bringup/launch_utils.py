@@ -64,19 +64,6 @@ def validate_duo_arrays_length(
             f'arm_prefixes={len(arm_prefixes_list)}).'
         )
 
-### Temporarily require identical arm types for Diana Duo. ###
-def validate_duo_same_robot_type(robot_types_list):
-    """Temporarily require identical arm types for Diana Duo."""
-    if len(robot_types_list) != 2:
-        raise RuntimeError('Diana Duo requires exactly two robot types.')
-
-    if robot_types_list[0] != robot_types_list[1]:
-        raise RuntimeError(
-            'Diana Duo currently requires two arms of the same robot type. '
-            f'Got: {robot_types_list}. Mixed arm types are not supported '
-            'until libfranka supports dynamic robot type selection.'
-        )
-###############################################################
     
 def validate_arm_prefixes_unique(arm_prefixes_list):
     """
@@ -96,6 +83,19 @@ def validate_arm_prefixes_unique(arm_prefixes_list):
         )
         sys.exit(1)
 
+
+def validate_duo_robot_types(robot_types):
+    """Require exactly two supported Diana models."""
+    supported_types = ("diana3", "diana7", "diana7g2")
+    if (
+        not isinstance(robot_types, list)
+        or len(robot_types) != 2
+        or any(model not in supported_types for model in robot_types)
+    ):
+        raise ValueError(
+            "robot_types must contain exactly two supported Diana models"
+        )
+    
 
 def get_parameter_for_config(parameter_str, num_configs=1, config_index=0):
     """

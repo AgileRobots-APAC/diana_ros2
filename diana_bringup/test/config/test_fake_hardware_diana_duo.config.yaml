@@ -1,8 +1,5 @@
 DIANA_DUO:
-  ### Temporarily require identical arm types for Diana Duo. ###
-  # robot_types: "['diana3', 'diana7g2']"
-  robot_types: "['diana3', 'diana3']"
-  ###############################################################
+  robot_types: "['diana3', 'diana7g2']"
   arm_prefixes: "['left', 'right']"
   robot_ips: "['', '']"
   use_fake_hardware: "true"

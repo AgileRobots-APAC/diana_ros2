@@ -65,9 +65,7 @@
 
 The stack supports single-arm and dual-arm (Diana Duo) configurations, including
 hardware bringup, example controllers, MoveIt 2, and Gazebo.
-
-Diana Duo currently requires two identical arm types for hardware bringup,
-fake hardware, MoveIt 2, and Gazebo. 
+Diana Duo supports any ordered pair of `diana3`, `diana7`, and `diana7g2`.
 
 The examples below use the arm-only configurations. The repository provides a
 `Dockerfile` and `docker-compose.yml` for a reproducible Jazzy environment.
@@ -296,9 +294,9 @@ When the hardware interface connects to the robot:
 A single workspace build supports all three models. No arm-selection
 script or rebuild is required when switching models.
 
-This runtime selection does not remove the current Diana Duo restriction:
-Duo bringup, Duo MoveIt, and Duo Gazebo configurations still require two
-identical arm types.
+For Diana Duo, each hardware instance selects its own arm type and rate limits
+from the corresponding entry in `DIANA_DUO.robot_types`. The two arms may use
+the same or different supported models.
 
 ### Switch to a different real robot
 
@@ -446,8 +444,8 @@ ros2 service list | grep controller_manager
 Duo bringup, Duo MoveIt, and Duo MoveIt with Gazebo read the arm models from
 the `DIANA_DUO.robot_types` field in `robot_config_file`.
 
-The default `diana_bringup/config/diana_duo.config.yaml` pairs two Diana3 arms,
-uses the `left` and `right` prefixes, and enables fake hardware.
+Before launching, check `diana_bringup/config/diana_duo.config.yaml` and set
+both arm models and the hardware mode explicitly. 
 
 To bring up Diana Duo without starting a motion controller:
 
@@ -471,8 +469,8 @@ Configure the arm types, prefixes, IP addresses, and hardware mode in
 `diana_duo.config.yaml`. A custom configuration file can be provided using
 `robot_config_file`.
 
-Diana Duo currently requires two identical arm types for hardware bringup,
-fake hardware, MoveIt 2, and Gazebo.
+Diana Duo supports any ordered pair of `diana3`, `diana7`, and `diana7g2`
+for hardware bringup, fake hardware, MoveIt 2, and Gazebo.
 
 #### Run Diana Duo with MoveIt
 
@@ -481,7 +479,6 @@ ros2 launch diana_moveit_config moveit_duo.launch.py
 ```
 
 This launch uses the same `diana_duo.config.yaml` configuration file.
-Duo MoveIt currently requires two identical arm types.
 
 To use a custom configuration:
 
@@ -513,24 +510,17 @@ ros2 launch diana_gazebo_bringup \
   robot_type:=<diana3/diana7/diana7g2>
 ```
 
-<!-- Temporarily require identical arm types for Diana Duo.
 
 To simulate two different Diana arm types:
 
 ```bash
 ros2 launch diana_gazebo_bringup \
   gazebo_diana_duo_example_controller.launch.py \
-  left_robot_type:=diana3 right_robot_type:=diana7
+  left_robot_type:=diana3 right_robot_type:=diana7g2
 ```
 
 Use `robot_type` for identical arms, or specify `left_robot_type` and
 `right_robot_type` individually for mixed configurations.
-
--->
-
-Use `robot_type` to select the arm type for both arms. If `left_robot_type`
-and `right_robot_type` are specified individually, they must currently be
-identical.
 
 Diana Duo Gazebo currently requires the root ROS namespace.
 
@@ -562,7 +552,7 @@ ros2 launch diana_moveit_config moveit_duo_gazebo.launch.py \
 
 Duo MoveIt with Gazebo currently requires:
 
-- Two identical Diana arm types.
+- Any pair of supported Diana arm models, configured in `DIANA_DUO.robot_types`.
 - `left` and `right` arm prefixes.
 - An empty ROS namespace.
 

@@ -47,18 +47,26 @@ if(BUILD_TESTING)
           test_right:=${model})
       endforeach()
     endforeach()
-    ### Temporarily require identical arm types for Diana Duo. ###
-    # # Test all ordered mixed-model pairs, including reversed left/right models.
-    # foreach(left IN ITEMS diana3 diana7 diana7g2)
-    #   foreach(right IN ITEMS diana3 diana7 diana7g2)
-    #     if(NOT left STREQUAL right)
-    #       add_diana_gazebo_test(gazebo_duo_${left}_${right} ${left} impedance
-    #         test_right:=${right})
-    #     endif()
-    #   endforeach()
-    # endforeach()
-    # Mixed-model integration tests are temporarily not registered.
-    ###############################################################
+    # Test all ordered mixed-model pairs in both controller modes.
+    foreach(left IN ITEMS diana3 diana7 diana7g2)
+      foreach(right IN ITEMS diana3 diana7 diana7g2)
+        if(NOT left STREQUAL right)
+          # Keep the existing impedance test names.
+          add_diana_gazebo_test(
+            gazebo_duo_${left}_${right}
+            ${left}
+            impedance
+            test_right:=${right}
+          )
+          add_diana_gazebo_test(
+            gazebo_duo_${left}_${right}_trajectory
+            ${left}
+            trajectory
+            test_right:=${right}
+          )
+        endif()
+      endforeach()
+    endforeach()
   endif()
 endif()
 

@@ -47,22 +47,13 @@ def get_robot_types(context):
     if any(robot_type not in supported for robot_type in robot_types):
         raise RuntimeError(f'Unsupported Diana Duo robot types: {robot_types}')
 
-    ### Temporarily require identical arm types for Diana Duo. ###
-    if robot_types[0] != robot_types[1]:
-        raise RuntimeError(
-            'Diana Duo currently requires two arms of the same robot type. '
-            f'Got: {robot_types}. Mixed arm types are not supported '
-            'until libfranka supports dynamic robot type selection.'
-        )
-    ###############################################################
-
     return robot_types
 
-### Temporarily require identical arm types for Diana Duo. ###
+
 def validate_duo_robot_types(context):
     get_robot_types(context)
     return []
-###############################################################
+
 
 def validate_root_namespace(context: LaunchContext):
     """Reject namespaces that are not supported by the Duo Gazebo interfaces."""
@@ -271,12 +262,6 @@ def spawn_duo_impedance_controller(context):
 
 def spawn_duo_trajectory_controllers(context):
     left_type, right_type = get_robot_types(context)
-
-    if left_type != right_type:
-        raise ValueError(
-            "Diana Duo trajectory mode currently requires "
-            "two identical robot models."
-        )
 
     gazebo_effort = LaunchConfiguration(
         "gazebo_effort"
@@ -489,11 +474,7 @@ def generate_launch_description():
         controller_mode_launch_argument,
         gazebo_description_launch_argument,
         OpaqueFunction(function=validate_root_namespace),
-
-        ### Temporarily require identical arm types for Diana Duo. ###
         OpaqueFunction(function=validate_duo_robot_types),
-        ###############################################################
-
         set_gz_sim_resource_path_action,
         gazebo_world,
         robot_state_publisher,

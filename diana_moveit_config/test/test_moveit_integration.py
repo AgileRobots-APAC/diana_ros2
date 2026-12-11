@@ -13,7 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 
-"""Exercise MoveIt planning and (in Gazebo only) trajectory execution."""
+"""Exercise MoveIt planning and trajectory execution without real hardware."""
 
 from copy import deepcopy
 import math
@@ -83,6 +83,10 @@ def generate_test_description():
 
     def launch_case(context):
         model = LaunchConfiguration('test_model').perform(context)
+        right_model = (
+            LaunchConfiguration('test_right_model').perform(context)
+            or model
+        )
         case = LaunchConfiguration('test_case').perform(context)
         duo = case.startswith('duo')
         gazebo = case.endswith('gazebo')
@@ -90,7 +94,7 @@ def generate_test_description():
         if duo:
             config = Path(temporary.name) / 'duo.yaml'
             config.write_text(yaml.safe_dump({'DIANA_DUO': {
-                'robot_types': repr([model, model]),
+                'robot_types': repr([model, right_model]),
                 'arm_prefixes': repr(['left', 'right']),
                 'use_fake_hardware': 'true',
                 'fake_sensor_commands': 'false',
@@ -121,6 +125,7 @@ def generate_test_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('test_model', default_value='diana3', choices=MODELS),
+        DeclareLaunchArgument('test_right_model',default_value='',choices=('', *MODELS),),
         DeclareLaunchArgument('test_case', default_value='arm_fake', choices=CASES),
         OpaqueFunction(function=launch_case),
         launch_testing.actions.ReadyToTest(),
@@ -354,12 +359,23 @@ class TestMoveItIntegration(unittest.TestCase):
 
     def test_plan_and_optional_execution(self, test_args):
         model = test_args.get('test_model', 'diana3')
+        right_model = test_args.get('test_right_model', '') or model
         case = test_args.get('test_case', 'arm_fake')
         duo = case.startswith('duo')
         gazebo = case.endswith('gazebo')
-        prefixes = ('left_', 'right_') if duo else ('',)
-        groups = {f'{prefix}{model}_arm': [f'{prefix}{model}_joint{i}'
-                                          for i in range(1, 8)] for prefix in prefixes}
+
+        arms = (
+            (('left_', model), ('right_', right_model))
+            if duo else
+            (('', model),)
+        )
+        groups = {
+            f'{prefix}{arm_model}_arm': [
+                f'{prefix}{arm_model}_joint{i}'
+                for i in range(1, 8)
+            ]
+            for prefix, arm_model in arms
+        }
         all_joints = [j for joints in groups.values() for j in joints]
         self.wait_controllers({f'{group}_controller': joints
                                for group, joints in groups.items()}, 'position')
